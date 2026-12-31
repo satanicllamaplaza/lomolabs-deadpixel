@@ -595,6 +595,9 @@ void draw_bottom_bar(const Editor& editor, const PictureInfo& info)
               "p/P paste  J/K move  u/C-r undo/redo  s/S save  c crop  X bypass  : cmd  ? help");
 
     if (modal) {
+        if (modal_mode == ModalMode::Help && !status_text.empty()) {
+            draw_line(hotkey_win, 5, status_text);
+        }
         if (modal_mode == ModalMode::AddFilter) {
             draw_line(hotkey_win, 6,
                       modal_add_in_list
@@ -1383,6 +1386,9 @@ UiAction ui_handle_key(int key, Editor& editor, const PictureInfo& info)
 
     if (modal_mode != ModalMode::None) {
         const int count = modal_item_count();
+        if (key == ':' && modal_mode == ModalMode::Help) {
+            return UiEvent::Command;
+        }
         if (key == 27) {
             if (modal_mode == ModalMode::AddFilter && modal_add_in_list) {
                 modal_add_in_list = false;

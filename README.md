@@ -114,7 +114,9 @@ also stays visible in the side-pane title.
 - `J` / `K` — move selected filter down / up in the stack
 - `u` — undo; `Ctrl-r` — redo (filter-stack snapshots; consecutive
   adjustments on the same filter group into one undo step)
-- `?` — open the scrollable help overlay (`j`/`k` scroll, `Esc` closes)
+- `?` — open the scrollable help overlay (`j`/`k` scroll, `Esc` closes,
+  `:` runs commands without closing help; its result shows above the help
+  hint)
 - `:` — command mode (see below)
 - `s` — open the save-format menu, then `j`/`k` + `Enter` to save as
   `<name>_dead_pixel.<ext>` (JPEG/WebP then ask for a quality)
