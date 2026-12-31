@@ -6,6 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(OpenCV REQUIRED COMPONENTS core imgcodecs imgproc)
+set(CURSES_NEED_WIDE TRUE)
 find_package(Curses REQUIRED)
 
 add_executable(dead_pixel

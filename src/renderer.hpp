@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "filter_stack.hpp"
+#include "transform.hpp"
 
 // Owns the immutable source image and produces adjusted copies on demand.
 // No terminal or UI code belongs here.
@@ -17,18 +18,26 @@ public:
     int width() const { return original_.cols; }
     int height() const { return original_.rows; }
 
-    // Returns an adjusted BGR image. When max_width/max_height are > 0 the
-    // source is downscaled first for fast live preview. Filters are applied
-    // sequentially in stack order.
-    cv::Mat render(const filters::FilterStack& stack,
+    // Returns an image after applying geometry transform then enabled filters
+    // sequentially in stack order. When max_width/max_height are > 0 the
+    // source is downscaled for fast live preview.
+    cv::Mat render(const transforms::Transform& transform,
+                   const filters::FilterStack& stack,
                    int max_width = 0, int max_height = 0) const;
 
-    bool save_png(const std::string& path,
-                  const filters::FilterStack& stack) const;
+    bool save_image(const std::string& path,
+                    const transforms::Transform& transform,
+                    const filters::FilterStack& stack) const;
 
     static bool encode_png(const cv::Mat& image, std::vector<unsigned char>& out);
 
 private:
     cv::Mat original_; // BGR 8-bit, never modified after load
     std::string source_path_;
+    mutable cv::Mat preview_base_;
+    mutable int preview_cache_width_ = -1;
+    mutable int preview_cache_height_ = -1;
+    mutable cv::Mat preview_transformed_;
+    mutable transforms::Transform preview_transform_;
+    mutable bool preview_transform_valid_ = false;
 };

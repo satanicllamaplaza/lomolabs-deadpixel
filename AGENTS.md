@@ -2,12 +2,12 @@
 
 ## Root boundary (hard rule)
 
-This repository root (`dead_pixel/`) is the entire world you may touch.
+This repository root (`deadpixel/`) is the entire world you may touch.
 
-- Never read, write, list, or execute anything outside `dead_pixel/`.
+- Never read, write, list, or execute anything outside `deadpixel/`.
 - No absolute paths outside root, no `..` traversal, no `~`, no `/tmp`, no `/etc`.
-- Shell cwd is always `dead_pixel/`. Do not `cd` out of it.
-- If a task seems to need a file outside `dead_pixel/`, stop and ask the owner.
+- Shell cwd is always `deadpixel/`. Do not `cd` out of it.
+- If a task seems to need a file outside `deadpixel/`, stop and ask the owner.
 
 ## What this repo is
 
@@ -111,4 +111,4 @@ Run inside a Kitty-compatible terminal to see the image preview.
 - Do not run `git push`, `git commit --amend`, or rewrite history without
   asking.
 - Do not read or write outside this repository; ask the owner if a task seems
-  to need something outside `dead_pixel/`.
+  to need something outside `deadpixel/`.

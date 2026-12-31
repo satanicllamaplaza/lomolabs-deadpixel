@@ -2,12 +2,24 @@
 
 #include <algorithm>
 
-const filters::Filter* Editor::selected_filter() const
+const filters::FilterEntry* Editor::selected_entry() const
 {
     if (selected_ < 0 || selected_ >= size()) {
         return nullptr;
     }
     return &stack_[static_cast<size_t>(selected_)];
+}
+
+const filters::Filter* Editor::selected_filter() const
+{
+    const filters::FilterEntry* entry = selected_entry();
+    return entry == nullptr ? nullptr : &entry->filter;
+}
+
+bool Editor::selected_enabled() const
+{
+    const filters::FilterEntry* entry = selected_entry();
+    return entry != nullptr && entry->enabled;
 }
 
 void Editor::clamp_selection()
@@ -19,14 +31,22 @@ void Editor::clamp_selection()
     }
 }
 
+void Editor::break_adjust_run()
+{
+    adjust_run_ = false;
+    adjust_index_ = -1;
+}
+
 void Editor::checkpoint()
 {
-    undo_.push_back(stack_);
+    break_adjust_run();
+    undo_.push_back(Snapshot{stack_, transform_});
     redo_.clear();
 }
 
 void Editor::select_next()
 {
+    break_adjust_run();
     if (!stack_.empty() && selected_ + 1 < size()) {
         selected_++;
     }
@@ -34,25 +54,31 @@ void Editor::select_next()
 
 void Editor::select_prev()
 {
+    break_adjust_run();
     if (!stack_.empty() && selected_ > 0) {
         selected_--;
     }
 }
 
-bool Editor::adjust_selected(int direction)
+bool Editor::adjust_selected(int direction, int step)
 {
     if (selected_ < 0 || selected_ >= size()) {
         return false;
     }
-    checkpoint();
-    filters::adjust_filter(stack_[static_cast<size_t>(selected_)], direction);
+    if (!adjust_run_ || adjust_index_ != selected_) {
+        checkpoint();
+        adjust_run_ = true;
+        adjust_index_ = selected_;
+    }
+    filters::adjust_filter(stack_[static_cast<size_t>(selected_)].filter,
+                           direction, step);
     return true;
 }
 
 void Editor::add_filter(filters::FilterKind kind)
 {
     checkpoint();
-    stack_.push_back(filters::make_filter(kind));
+    stack_.push_back(filters::FilterEntry{filters::make_filter(kind), true});
     selected_ = size() - 1;
 }
 
@@ -70,11 +96,12 @@ bool Editor::delete_selected()
 
 bool Editor::yank_selected()
 {
-    const filters::Filter* filter = selected_filter();
-    if (filter == nullptr) {
+    const filters::FilterEntry* entry = selected_entry();
+    if (entry == nullptr) {
         return false;
     }
-    clipboard_ = *filter;
+    break_adjust_run();
+    clipboard_ = *entry;
     return true;
 }
 
@@ -118,14 +145,79 @@ bool Editor::move_selected(int direction)
     return true;
 }
 
+bool Editor::toggle_selected()
+{
+    if (stack_.empty()) {
+        return false;
+    }
+    checkpoint();
+    filters::FilterEntry& entry = stack_[static_cast<size_t>(selected_)];
+    entry.enabled = !entry.enabled;
+    return true;
+}
+
+bool Editor::clear_stack()
+{
+    if (stack_.empty() && transform_.is_identity()) {
+        return false;
+    }
+    checkpoint();
+    stack_.clear();
+    selected_ = 0;
+    transform_ = transforms::Transform{};
+    return true;
+}
+
+bool Editor::begin_transform_session()
+{
+    if (transform_session_) {
+        return false;
+    }
+    checkpoint();
+    transform_backup_ = transform_;
+    transform_session_ = true;
+    return true;
+}
+
+void Editor::update_transform(const transforms::Transform& transform)
+{
+    if (transform_ == transform) {
+        return;
+    }
+    if (!transform_session_) {
+        checkpoint();
+    }
+    transform_ = transform;
+}
+
+bool Editor::end_transform_session(bool commit)
+{
+    if (!transform_session_) {
+        return false;
+    }
+    transform_session_ = false;
+    if (!commit) {
+        transform_ = transform_backup_;
+    }
+    if (!commit || transform_ == transform_backup_) {
+        if (!undo_.empty()) {
+            undo_.pop_back();
+        }
+    }
+    return true;
+}
+
 bool Editor::undo()
 {
     if (undo_.empty()) {
         return false;
     }
-    redo_.push_back(stack_);
-    stack_ = std::move(undo_.back());
+    break_adjust_run();
+    redo_.push_back(Snapshot{stack_, transform_});
+    Snapshot snapshot = std::move(undo_.back());
     undo_.pop_back();
+    stack_ = std::move(snapshot.stack);
+    transform_ = snapshot.transform;
     clamp_selection();
     return true;
 }
@@ -135,9 +227,12 @@ bool Editor::redo()
     if (redo_.empty()) {
         return false;
     }
-    undo_.push_back(stack_);
-    stack_ = std::move(redo_.back());
+    break_adjust_run();
+    undo_.push_back(Snapshot{stack_, transform_});
+    Snapshot snapshot = std::move(redo_.back());
     redo_.pop_back();
+    stack_ = std::move(snapshot.stack);
+    transform_ = snapshot.transform;
     clamp_selection();
     return true;
 }

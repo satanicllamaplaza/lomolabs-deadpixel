@@ -11,24 +11,197 @@ template <typename T>
 auto& value_of(T& filter)
 {
     using Raw = std::remove_const_t<T>;
-    if constexpr (std::is_same_v<Raw, Grayscale>) {
-        return filter.strength;
-    } else if constexpr (std::is_same_v<Raw, Noise>) {
-        return filter.amount;
-    } else {
+    if constexpr (std::is_same_v<Raw, RedGain> ||
+                  std::is_same_v<Raw, GreenGain> ||
+                  std::is_same_v<Raw, BlueGain> ||
+                  std::is_same_v<Raw, Contrast> ||
+                  std::is_same_v<Raw, Saturation> ||
+                  std::is_same_v<Raw, Gamma>) {
         return filter.percent;
+    } else if constexpr (std::is_same_v<Raw, Grayscale> ||
+                         std::is_same_v<Raw, Sepia> ||
+                         std::is_same_v<Raw, Duotone> ||
+                         std::is_same_v<Raw, SplitTone> ||
+                         std::is_same_v<Raw, CrossProcess> ||
+                         std::is_same_v<Raw, Vignette> ||
+                         std::is_same_v<Raw, LightLeak> ||
+                         std::is_same_v<Raw, Bloom> ||
+                         std::is_same_v<Raw, ChromaticAberration> ||
+                         std::is_same_v<Raw, Crt> ||
+                         std::is_same_v<Raw, Glitch> ||
+                         std::is_same_v<Raw, SCurve> ||
+                         std::is_same_v<Raw, Fade>) {
+        return filter.strength;
+    } else if constexpr (std::is_same_v<Raw, Hue>) {
+        return filter.degrees;
+    } else if constexpr (std::is_same_v<Raw, Border>) {
+        return filter.width;
+    } else {
+        return filter.amount;
+    }
+}
+
+template <typename T>
+constexpr int min_of()
+{
+    if constexpr (std::is_same_v<T, Hue>) {
+        return -180;
+    } else if constexpr (std::is_same_v<T, Brightness> ||
+                         std::is_same_v<T, Temperature> ||
+                         std::is_same_v<T, Tint> ||
+                         std::is_same_v<T, Exposure> ||
+                         std::is_same_v<T, Highlights> ||
+                         std::is_same_v<T, Shadows>) {
+        return -100;
+    } else if constexpr (std::is_same_v<T, Gamma>) {
+        return 20;
+    } else {
+        return 0;
     }
 }
 
 template <typename T>
 constexpr int max_of()
 {
-    return (std::is_same_v<T, Grayscale> || std::is_same_v<T, Noise>) ? 100
-                                                                      : 200;
+    if constexpr (std::is_same_v<T, RedGain> ||
+                  std::is_same_v<T, GreenGain> ||
+                  std::is_same_v<T, BlueGain> ||
+                  std::is_same_v<T, Contrast> ||
+                  std::is_same_v<T, Saturation>) {
+        return 200;
+    } else if constexpr (std::is_same_v<T, Gamma>) {
+        return 300;
+    } else if constexpr (std::is_same_v<T, Hue>) {
+        return 180;
+    } else if constexpr (std::is_same_v<T, Border>) {
+        return 20;
+    } else {
+        return 100;
+    }
+}
+
+FilterKind kind_of(const Filter& filter)
+{
+    return std::visit([](const auto& f) {
+        using T = std::decay_t<decltype(f)>;
+        if constexpr (std::is_same_v<T, RedGain>) {
+            return FilterKind::RedGain;
+        } else if constexpr (std::is_same_v<T, GreenGain>) {
+            return FilterKind::GreenGain;
+        } else if constexpr (std::is_same_v<T, BlueGain>) {
+            return FilterKind::BlueGain;
+        } else if constexpr (std::is_same_v<T, Brightness>) {
+            return FilterKind::Brightness;
+        } else if constexpr (std::is_same_v<T, Contrast>) {
+            return FilterKind::Contrast;
+        } else if constexpr (std::is_same_v<T, Saturation>) {
+            return FilterKind::Saturation;
+        } else if constexpr (std::is_same_v<T, Temperature>) {
+            return FilterKind::Temperature;
+        } else if constexpr (std::is_same_v<T, Hue>) {
+            return FilterKind::Hue;
+        } else if constexpr (std::is_same_v<T, Tint>) {
+            return FilterKind::Tint;
+        } else if constexpr (std::is_same_v<T, Exposure>) {
+            return FilterKind::Exposure;
+        } else if constexpr (std::is_same_v<T, Gamma>) {
+            return FilterKind::Gamma;
+        } else if constexpr (std::is_same_v<T, Highlights>) {
+            return FilterKind::Highlights;
+        } else if constexpr (std::is_same_v<T, Shadows>) {
+            return FilterKind::Shadows;
+        } else if constexpr (std::is_same_v<T, SCurve>) {
+            return FilterKind::SCurve;
+        } else if constexpr (std::is_same_v<T, Fade>) {
+            return FilterKind::Fade;
+        } else if constexpr (std::is_same_v<T, Grayscale>) {
+            return FilterKind::Grayscale;
+        } else if constexpr (std::is_same_v<T, Sepia>) {
+            return FilterKind::Sepia;
+        } else if constexpr (std::is_same_v<T, Duotone>) {
+            return FilterKind::Duotone;
+        } else if constexpr (std::is_same_v<T, SplitTone>) {
+            return FilterKind::SplitTone;
+        } else if constexpr (std::is_same_v<T, CrossProcess>) {
+            return FilterKind::CrossProcess;
+        } else if constexpr (std::is_same_v<T, Noise>) {
+            return FilterKind::Noise;
+        } else if constexpr (std::is_same_v<T, Blur>) {
+            return FilterKind::Blur;
+        } else if constexpr (std::is_same_v<T, BoxBlur>) {
+            return FilterKind::BoxBlur;
+        } else if constexpr (std::is_same_v<T, MotionBlur>) {
+            return FilterKind::MotionBlur;
+        } else if constexpr (std::is_same_v<T, RadialBlur>) {
+            return FilterKind::RadialBlur;
+        } else if constexpr (std::is_same_v<T, Sharpen>) {
+            return FilterKind::Sharpen;
+        } else if constexpr (std::is_same_v<T, Vignette>) {
+            return FilterKind::Vignette;
+        } else if constexpr (std::is_same_v<T, LightLeak>) {
+            return FilterKind::LightLeak;
+        } else if constexpr (std::is_same_v<T, Bloom>) {
+            return FilterKind::Bloom;
+        } else if constexpr (std::is_same_v<T, ChromaticAberration>) {
+            return FilterKind::ChromaticAberration;
+        } else if constexpr (std::is_same_v<T, Crt>) {
+            return FilterKind::Crt;
+        } else if constexpr (std::is_same_v<T, Glitch>) {
+            return FilterKind::Glitch;
+        } else {
+            return FilterKind::Border;
+        }
+    }, filter);
 }
 
 constexpr int STEP = 5;
+
+constexpr FilterKind COLOR_KINDS[] = {
+    FilterKind::RedGain, FilterKind::GreenGain, FilterKind::BlueGain,
+    FilterKind::Saturation, FilterKind::Temperature, FilterKind::Tint,
+    FilterKind::Hue, FilterKind::Grayscale, FilterKind::Sepia,
+    FilterKind::Duotone, FilterKind::SplitTone, FilterKind::CrossProcess,
+};
+
+constexpr FilterKind TONE_KINDS[] = {
+    FilterKind::Brightness, FilterKind::Contrast, FilterKind::Exposure,
+    FilterKind::Gamma, FilterKind::Highlights, FilterKind::Shadows,
+    FilterKind::SCurve, FilterKind::Fade,
+};
+
+constexpr FilterKind DETAIL_KINDS[] = {
+    FilterKind::Noise, FilterKind::Blur, FilterKind::BoxBlur,
+    FilterKind::MotionBlur, FilterKind::RadialBlur, FilterKind::Sharpen,
+};
+
+constexpr FilterKind EFFECT_KINDS[] = {
+    FilterKind::Vignette, FilterKind::LightLeak, FilterKind::Bloom,
+    FilterKind::ChromaticAberration, FilterKind::Crt, FilterKind::Glitch,
+    FilterKind::Border,
+};
+
+constexpr FilterCategory CATEGORIES[] = {
+    {"Color", COLOR_KINDS,
+     static_cast<int>(sizeof(COLOR_KINDS) / sizeof(COLOR_KINDS[0]))},
+    {"Tone", TONE_KINDS,
+     static_cast<int>(sizeof(TONE_KINDS) / sizeof(TONE_KINDS[0]))},
+    {"Detail", DETAIL_KINDS,
+     static_cast<int>(sizeof(DETAIL_KINDS) / sizeof(DETAIL_KINDS[0]))},
+    {"Effects", EFFECT_KINDS,
+     static_cast<int>(sizeof(EFFECT_KINDS) / sizeof(EFFECT_KINDS[0]))},
+};
+
 } // namespace
+
+int filter_category_count()
+{
+    return static_cast<int>(sizeof(CATEGORIES) / sizeof(CATEGORIES[0]));
+}
+
+const FilterCategory& filter_category(int index)
+{
+    return CATEGORIES[std::clamp(index, 0, filter_category_count() - 1)];
+}
 
 const char* kind_name(FilterKind kind)
 {
@@ -36,8 +209,36 @@ const char* kind_name(FilterKind kind)
         case FilterKind::RedGain: return "red gain";
         case FilterKind::GreenGain: return "green gain";
         case FilterKind::BlueGain: return "blue gain";
+        case FilterKind::Brightness: return "brightness";
+        case FilterKind::Contrast: return "contrast";
+        case FilterKind::Saturation: return "saturation";
+        case FilterKind::Temperature: return "temperature";
+        case FilterKind::Hue: return "hue rotate";
+        case FilterKind::Tint: return "tint";
+        case FilterKind::Exposure: return "exposure";
+        case FilterKind::Gamma: return "gamma";
+        case FilterKind::Highlights: return "highlights";
+        case FilterKind::Shadows: return "shadows";
+        case FilterKind::SCurve: return "s-curve";
+        case FilterKind::Fade: return "fade curve";
         case FilterKind::Grayscale: return "grayscale";
+        case FilterKind::Sepia: return "sepia";
+        case FilterKind::Duotone: return "duotone";
+        case FilterKind::SplitTone: return "split tone";
+        case FilterKind::CrossProcess: return "cross-proc";
         case FilterKind::Noise: return "noise";
+        case FilterKind::Blur: return "blur";
+        case FilterKind::BoxBlur: return "box blur";
+        case FilterKind::MotionBlur: return "motion blur";
+        case FilterKind::RadialBlur: return "radial blur";
+        case FilterKind::Sharpen: return "sharpen";
+        case FilterKind::Vignette: return "vignette";
+        case FilterKind::LightLeak: return "light leak";
+        case FilterKind::Bloom: return "bloom";
+        case FilterKind::ChromaticAberration: return "chroma ab.";
+        case FilterKind::Crt: return "crt";
+        case FilterKind::Glitch: return "glitch";
+        case FilterKind::Border: return "border";
     }
     return "unknown";
 }
@@ -48,33 +249,50 @@ Filter make_filter(FilterKind kind)
         case FilterKind::RedGain: return RedGain{};
         case FilterKind::GreenGain: return GreenGain{};
         case FilterKind::BlueGain: return BlueGain{};
+        case FilterKind::Brightness: return Brightness{};
+        case FilterKind::Contrast: return Contrast{};
+        case FilterKind::Saturation: return Saturation{};
+        case FilterKind::Temperature: return Temperature{};
+        case FilterKind::Hue: return Hue{};
+        case FilterKind::Tint: return Tint{};
+        case FilterKind::Exposure: return Exposure{};
+        case FilterKind::Gamma: return Gamma{};
+        case FilterKind::Highlights: return Highlights{};
+        case FilterKind::Shadows: return Shadows{};
+        case FilterKind::SCurve: return SCurve{};
+        case FilterKind::Fade: return Fade{};
         case FilterKind::Grayscale: return Grayscale{};
+        case FilterKind::Sepia: return Sepia{};
+        case FilterKind::Duotone: return Duotone{};
+        case FilterKind::SplitTone: return SplitTone{};
+        case FilterKind::CrossProcess: return CrossProcess{};
         case FilterKind::Noise: return Noise{};
+        case FilterKind::Blur: return Blur{};
+        case FilterKind::BoxBlur: return BoxBlur{};
+        case FilterKind::MotionBlur: return MotionBlur{};
+        case FilterKind::RadialBlur: return RadialBlur{};
+        case FilterKind::Sharpen: return Sharpen{};
+        case FilterKind::Vignette: return Vignette{};
+        case FilterKind::LightLeak: return LightLeak{};
+        case FilterKind::Bloom: return Bloom{};
+        case FilterKind::ChromaticAberration: return ChromaticAberration{};
+        case FilterKind::Crt: return Crt{};
+        case FilterKind::Glitch: return Glitch{};
+        case FilterKind::Border: return Border{};
     }
     return Grayscale{};
 }
 
 const char* filter_name(const Filter& filter)
 {
-    return std::visit([](const auto& f) -> const char* {
-        using T = std::decay_t<decltype(f)>;
-        if constexpr (std::is_same_v<T, RedGain>) {
-            return "red gain";
-        } else if constexpr (std::is_same_v<T, GreenGain>) {
-            return "green gain";
-        } else if constexpr (std::is_same_v<T, BlueGain>) {
-            return "blue gain";
-        } else if constexpr (std::is_same_v<T, Grayscale>) {
-            return "grayscale";
-        } else {
-            return "noise";
-        }
-    }, filter);
+    return kind_name(kind_of(filter));
 }
 
-int filter_min(const Filter&)
+int filter_min(const Filter& filter)
 {
-    return 0;
+    return std::visit([](const auto& f) {
+        return min_of<std::decay_t<decltype(f)>>();
+    }, filter);
 }
 
 int filter_max(const Filter& filter)
@@ -94,12 +312,12 @@ int filter_value(const Filter& filter)
     return std::visit([](const auto& f) { return value_of(f); }, filter);
 }
 
-void adjust_filter(Filter& filter, int direction)
+void adjust_filter(Filter& filter, int direction, int step)
 {
-    std::visit([direction](auto& f) {
+    std::visit([direction, step](auto& f) {
         using T = std::decay_t<decltype(f)>;
         int& value = value_of(f);
-        value = std::clamp(value + direction * STEP, 0, max_of<T>());
+        value = std::clamp(value + direction * step, min_of<T>(), max_of<T>());
     }, filter);
 }
 
