@@ -5,9 +5,12 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <system_error>
+#include <vector>
 #include <ncurses.h>
 
-#include "logo_art.hpp"
+#include "logo_image.hpp"
 
 namespace
 {
@@ -39,42 +42,36 @@ const char* const HELP_LINES[] = {
     "?        this help",
     "q        quit",
     "",
-    ":save [fmt]        :saveas <path>",
+    ":save [fmt] [q]    :saveas <path>",
     ":open <path>       :reset",
+    ":recipe load/save <path>",
     ":q",
 };
 
 enum PalettePair
 {
-    PAIR_BLACK = 1,
-    PAIR_BLUE,
+    PAIR_BLUE = 1,
     PAIR_WHITE,
-    PAIR_YELLOW,
     PAIR_RED,
-    PAIR_FILTER_BG,
-    PAIR_FILTER_SEL,
-    PAIR_SAVE_BG,
-    PAIR_SAVE_SEL,
-    PAIR_HELP_BG,
-    PAIR_HELP_SEL,
-    PAIR_COMMAND_BG,
-    PAIR_COMMAND_SEL,
-    PAIR_CROP_BG,
-    PAIR_CROP_SEL,
+    PAIR_CYAN,
+    PAIR_MAGENTA,
+    PAIR_GREEN,
+    PAIR_SELECTED, // highlighted item: black text on yellow background
 };
 
 struct SaveFormat
 {
     const char* label;
     const char* extension;
+    bool lossy;
 };
 
 constexpr SaveFormat SAVE_FORMATS[] = {
-    {"PNG  (.png)", ".png"},
-    {"JPEG (.jpg)", ".jpg"},
-    {"WebP (.webp)", ".webp"},
-    {"BMP  (.bmp)", ".bmp"},
-    {"TIFF (.tiff)", ".tiff"},
+    {"PNG  (.png)", ".png", false},
+    {"JPEG (.jpg)", ".jpg", true},
+    {"WebP (.webp)", ".webp", true},
+    {"BMP  (.bmp)", ".bmp", false},
+    {"TIFF (.tiff)", ".tiff", false},
 };
 
 enum class ModalMode
@@ -82,6 +79,7 @@ enum class ModalMode
     None,
     AddFilter,
     SaveFormat,
+    SaveQuality,
     Help,
     Crop,
 };
@@ -106,6 +104,9 @@ ModalMode modal_mode = ModalMode::None;
 int modal_index = 0;
 int modal_scroll = 0;
 bool modal_save_as = false;
+std::string modal_extension;
+int modal_quality = 85;
+int default_quality = 85;
 bool modal_add_in_list = false;
 int add_active_category = 0;
 int crop_aspect_index = 0;
@@ -148,7 +149,9 @@ void append_kitty_image(std::string& out, const std::string& b64,
         const bool more = pos + n < b64.size();
         out += "\033_G";
         if (first) {
-            out += "f=100,a=T,q=2,c=" + std::to_string(columns) +
+            // C=1 keeps the cursor where ncurses placed it so the terminal
+            // and ncurses cursor state stay in sync.
+            out += "f=100,a=T,q=2,C=1,c=" + std::to_string(columns) +
                    ",r=" + std::to_string(rows);
             out += more ? ",m=1" : ",m=0";
         } else {
@@ -160,52 +163,6 @@ void append_kitty_image(std::string& out, const std::string& b64,
         pos += n;
         first = false;
     }
-}
-
-int logo_attributes(char marker)
-{
-    switch (marker) {
-        case 'k':
-            return colors_enabled ? COLOR_PAIR(PAIR_BLACK) : A_DIM;
-        case 'd':
-            return (colors_enabled ? COLOR_PAIR(PAIR_BLUE) : 0) | A_DIM;
-        case 'm':
-            return (colors_enabled ? COLOR_PAIR(PAIR_WHITE) : 0) | A_DIM;
-        case 'l':
-            return colors_enabled ? COLOR_PAIR(PAIR_WHITE) : A_NORMAL;
-        case 'w':
-            return (colors_enabled ? COLOR_PAIR(PAIR_WHITE) : 0) | A_BOLD;
-        case 'c':
-            return (colors_enabled ? COLOR_PAIR(PAIR_YELLOW) : 0) | A_BOLD;
-        case 'r':
-            return (colors_enabled ? COLOR_PAIR(PAIR_RED) : 0) | A_BOLD;
-        default:
-            return A_NORMAL;
-    }
-}
-
-void draw_logo_row(int row, int left_col, const char* markup)
-{
-    attrset(A_NORMAL);
-    move(row, left_col);
-    std::string run;
-    auto flush = [&run]() {
-        if (!run.empty()) {
-            waddnstr(stdscr, run.data(), static_cast<int>(run.size()));
-            run.clear();
-        }
-    };
-    for (const char* p = markup; *p != '\0';) {
-        if (p[0] == '{' && p[1] != '\0' && p[2] == '}') {
-            flush();
-            attrset(logo_attributes(p[1]));
-            p += 3;
-        } else {
-            run.push_back(*p++);
-        }
-    }
-    flush();
-    attrset(A_NORMAL);
 }
 
 void draw_line(WINDOW* win, int row, const std::string& text)
@@ -231,6 +188,8 @@ int modal_item_count()
             return filters::filter_category_count();
         case ModalMode::SaveFormat:
             return (int)(sizeof(SAVE_FORMATS) / sizeof(SAVE_FORMATS[0]));
+        case ModalMode::SaveQuality:
+            return 0;
         case ModalMode::Help:
             return (int)(sizeof(HELP_LINES) / sizeof(HELP_LINES[0]));
         case ModalMode::Crop:
@@ -240,42 +199,29 @@ int modal_item_count()
     return 0;
 }
 
-int modal_bg_pair_id()
+// Each mode tints only foreground text/borders; backgrounds stay untouched
+// except for the highlighted row.
+int modal_fg_pair_id()
 {
     switch (modal_mode) {
-        case ModalMode::AddFilter: return PAIR_FILTER_BG;
-        case ModalMode::SaveFormat: return PAIR_SAVE_BG;
-        case ModalMode::Help: return PAIR_HELP_BG;
-        case ModalMode::Crop: return PAIR_CROP_BG;
+        case ModalMode::AddFilter: return PAIR_CYAN;
+        case ModalMode::SaveFormat:
+        case ModalMode::SaveQuality: return PAIR_MAGENTA;
+        case ModalMode::Help: return PAIR_BLUE;
+        case ModalMode::Crop: return PAIR_RED;
         case ModalMode::None: break;
     }
-    return PAIR_FILTER_BG;
+    return PAIR_WHITE;
 }
 
-int modal_sel_pair_id()
+int modal_text_attr()
 {
-    switch (modal_mode) {
-        case ModalMode::AddFilter: return PAIR_FILTER_SEL;
-        case ModalMode::SaveFormat: return PAIR_SAVE_SEL;
-        case ModalMode::Help: return PAIR_HELP_SEL;
-        case ModalMode::Crop: return PAIR_CROP_SEL;
-        case ModalMode::None: break;
-    }
-    return PAIR_FILTER_SEL;
+    return colors_enabled ? COLOR_PAIR(modal_fg_pair_id()) : A_BOLD;
 }
 
-int modal_background_attr()
+int selected_row_attr()
 {
-    return colors_enabled ? COLOR_PAIR(modal_bg_pair_id()) : A_NORMAL;
-}
-
-void mark_selected_row(WINDOW* win, int row, int inner)
-{
-    if (colors_enabled) {
-        mvwchgat(win, row, 1, inner, A_BOLD, modal_sel_pair_id(), nullptr);
-    } else {
-        mvwchgat(win, row, 1, inner, A_REVERSE, 0, nullptr);
-    }
+    return colors_enabled ? (COLOR_PAIR(PAIR_SELECTED) | A_BOLD) : A_REVERSE;
 }
 
 std::string transform_summary(const transforms::Transform& transform)
@@ -439,14 +385,16 @@ void draw_side_pane(const Editor& editor)
 
     werase(side_win);
     const bool modal = modal_mode != ModalMode::None;
-    const int modal_attr = modal_background_attr();
-    if (modal && colors_enabled) {
-        wattron(side_win, modal_attr);
+    const int theme_attr = modal_text_attr();
+    const int selected_attr = selected_row_attr();
+
+    if (modal) {
+        wattron(side_win, theme_attr);
     }
     box(side_win, 0, 0);
     mvwprintw(side_win, 0, 2, " LomoLabs DeadPixel ");
-    if (modal && colors_enabled) {
-        wattroff(side_win, modal_attr);
+    if (modal) {
+        wattroff(side_win, theme_attr);
     }
 
     const int inner = getmaxx(side_win) - 2;
@@ -455,11 +403,7 @@ void draw_side_pane(const Editor& editor)
 
     if (modal_mode == ModalMode::Crop) {
         const transforms::Transform& t = editor.transform();
-        if (colors_enabled) {
-            wattron(side_win, modal_attr);
-        } else {
-            wattron(side_win, A_BOLD);
-        }
+        wattron(side_win, theme_attr);
         draw_line(side_win, 1, " Crop / Transform");
         char line[96];
         std::snprintf(line, sizeof(line), " Crop: x%2d y%2d w%2d h%2d",
@@ -482,7 +426,24 @@ void draw_side_pane(const Editor& editor)
         draw_line(side_win, 10, " [ / ]     straighten -/+");
         draw_line(side_win, 11, " r rotate  f/F flip H/V");
         draw_line(side_win, 12, " Enter apply   Esc cancel");
-        wattroff(side_win, colors_enabled ? modal_attr : A_BOLD);
+        wattroff(side_win, theme_attr);
+    } else if (modal_mode == ModalMode::SaveQuality) {
+        wattron(side_win, theme_attr);
+        draw_line(side_win, 1, " Save quality (" +
+                                  format_label_from_extension(modal_extension) +
+                                  ")");
+        const int filled =
+            (int)((modal_quality - 1) / 99.0 * BAR_WIDTH + 0.5);
+        std::string bar((size_t)std::clamp(filled, 0, BAR_WIDTH), '#');
+        bar.append((size_t)std::max(0, BAR_WIDTH - (int)bar.size()), '-');
+        char line[96];
+        std::snprintf(line, sizeof(line), " [%s] %3d%%", bar.c_str(),
+                      modal_quality);
+        draw_line(side_win, 3, line);
+        draw_line(side_win, 5, " h/l       -5 / +5");
+        draw_line(side_win, 6, " H/L       -1 / +1");
+        draw_line(side_win, 8, " Enter save   Esc cancel");
+        wattroff(side_win, theme_attr);
     } else if (modal) {
         const int count = modal_item_count();
         std::string heading = " Add filter";
@@ -498,13 +459,9 @@ void draw_side_pane(const Editor& editor)
         } else {
             heading = " Help (j/k scroll)";
         }
-        if (colors_enabled) {
-            wattron(side_win, modal_attr);
-        } else {
-            wattron(side_win, A_BOLD);
-        }
+        wattron(side_win, theme_attr);
         mvwprintw(side_win, 1, 1, "%s", heading.c_str());
-        wattroff(side_win, colors_enabled ? modal_attr : A_BOLD);
+        wattroff(side_win, theme_attr);
 
         if (modal_index < modal_scroll) {
             modal_scroll = modal_index;
@@ -547,20 +504,13 @@ void draw_side_pane(const Editor& editor)
             if ((int)padded.size() < inner) {
                 padded.append((size_t)(inner - (int)padded.size()), ' ');
             }
-            if (colors_enabled) {
-                wattron(side_win, modal_attr);
-            } else if (selected) {
-                wattron(side_win, A_REVERSE);
-            }
+            const bool highlighted =
+                selected && modal_mode != ModalMode::Help;
+            const int row_attr =
+                highlighted ? selected_attr : theme_attr;
+            wattron(side_win, row_attr);
             mvwaddnstr(side_win, 2 + row, 1, padded.c_str(), inner);
-            if (colors_enabled) {
-                wattroff(side_win, modal_attr);
-            } else if (selected) {
-                wattroff(side_win, A_REVERSE);
-            }
-            if (selected && modal_mode != ModalMode::Help) {
-                mark_selected_row(side_win, 2 + row, inner);
-            }
+            wattroff(side_win, row_attr);
         }
     } else if (editor.empty()) {
         mvwprintw(side_win, 1, 1, " Filter stack (0)");
@@ -590,11 +540,11 @@ void draw_side_pane(const Editor& editor)
                 text.append((size_t)(inner - (int)text.size()), ' ');
             }
             if (selected) {
-                wattron(side_win, A_REVERSE);
+                wattron(side_win, selected_attr);
             }
             mvwaddnstr(side_win, 2 + row, 1, text.c_str(), inner);
             if (selected) {
-                wattroff(side_win, A_REVERSE);
+                wattroff(side_win, selected_attr);
             }
         }
     }
@@ -615,6 +565,7 @@ void draw_bottom_bar(const Editor& editor, const PictureInfo& info)
 
     preview_bypassed_display = editor.bypass_preview();
     werase(hotkey_win);
+    const bool modal = modal_mode != ModalMode::None;
     box(hotkey_win, 0, 0);
     if (editor.bypass_preview()) {
         mvwprintw(hotkey_win, 0, 2, " Controls [ORIGINAL] ");
@@ -643,11 +594,7 @@ void draw_bottom_bar(const Editor& editor, const PictureInfo& info)
     draw_line(hotkey_win, 4,
               "p/P paste  J/K move  u/C-r undo/redo  s/S save  c crop  X bypass  : cmd  ? help");
 
-    if (modal_mode != ModalMode::None) {
-        const int theme = colors_enabled
-            ? COLOR_PAIR(modal_bg_pair_id())
-            : A_BOLD;
-        wattron(hotkey_win, theme);
+    if (modal) {
         if (modal_mode == ModalMode::AddFilter) {
             draw_line(hotkey_win, 6,
                       modal_add_in_list
@@ -658,6 +605,9 @@ void draw_bottom_bar(const Editor& editor, const PictureInfo& info)
                       modal_save_as
                           ? "Save as: j/k choose format  Enter choose  Esc cancel"
                           : "Save: j/k choose format  Enter save  Esc cancel");
+        } else if (modal_mode == ModalMode::SaveQuality) {
+            draw_line(hotkey_win, 6,
+                      "Quality: h/l -5/+5  H/L -1/+1  Enter confirm  Esc cancel");
         } else if (modal_mode == ModalMode::Crop) {
             draw_line(hotkey_win, 6,
                       "Crop: h/j/k/l move  H/L/K/J size  p aspect  r rot  f/F flip  [ ] str  Enter/Esc");
@@ -665,7 +615,6 @@ void draw_bottom_bar(const Editor& editor, const PictureInfo& info)
             draw_line(hotkey_win, 6,
                       "Help: j/k scroll  Esc close");
         }
-        wattroff(hotkey_win, theme);
     } else if (!status_text.empty()) {
         draw_line(hotkey_win, 6, status_text);
     }
@@ -732,21 +681,13 @@ bool ui_init(UiLayout* layout)
         start_color();
         const bool default_bg = (use_default_colors() == OK);
         const short bg = default_bg ? -1 : COLOR_BLACK;
-        init_pair(PAIR_BLACK, COLOR_BLACK, bg);
         init_pair(PAIR_BLUE, COLOR_BLUE, bg);
         init_pair(PAIR_WHITE, COLOR_WHITE, bg);
-        init_pair(PAIR_YELLOW, COLOR_YELLOW, bg);
         init_pair(PAIR_RED, COLOR_RED, bg);
-        init_pair(PAIR_FILTER_BG, COLOR_BLACK, COLOR_CYAN);
-        init_pair(PAIR_FILTER_SEL, COLOR_BLACK, COLOR_YELLOW);
-        init_pair(PAIR_SAVE_BG, COLOR_BLACK, COLOR_MAGENTA);
-        init_pair(PAIR_SAVE_SEL, COLOR_BLACK, COLOR_YELLOW);
-        init_pair(PAIR_HELP_BG, COLOR_WHITE, COLOR_BLUE);
-        init_pair(PAIR_HELP_SEL, COLOR_BLACK, COLOR_YELLOW);
-        init_pair(PAIR_COMMAND_BG, COLOR_BLACK, COLOR_GREEN);
-        init_pair(PAIR_COMMAND_SEL, COLOR_BLACK, COLOR_YELLOW);
-        init_pair(PAIR_CROP_BG, COLOR_WHITE, COLOR_RED);
-        init_pair(PAIR_CROP_SEL, COLOR_BLACK, COLOR_YELLOW);
+        init_pair(PAIR_CYAN, COLOR_CYAN, bg);
+        init_pair(PAIR_MAGENTA, COLOR_MAGENTA, bg);
+        init_pair(PAIR_GREEN, COLOR_GREEN, bg);
+        init_pair(PAIR_SELECTED, COLOR_BLACK, COLOR_YELLOW);
     }
 
     int rows = 0;
@@ -764,6 +705,8 @@ bool ui_init(UiLayout* layout)
     modal_index = 0;
     modal_scroll = 0;
     modal_save_as = false;
+    modal_extension.clear();
+    modal_quality = default_quality;
     side_scroll = 0;
     status_text.clear();
     return true;
@@ -779,15 +722,6 @@ bool ui_resize(UiLayout* layout)
 
 void ui_show_splash()
 {
-    static const char* compact_art[] = {
-        "    .-------.",
-        "   /  x   x  \\",
-        "  |     ^     |",
-        "   \\  '---'  /",
-        "    '-------'",
-    };
-    constexpr int compact_rows = 5;
-
     int rows = 0;
     int cols = 0;
     getmaxyx(stdscr, rows, cols);
@@ -795,43 +729,51 @@ void ui_show_splash()
 
     const char* title = "LomoLabs DeadPixel";
     const char* hint = "press any key to continue";
-    const int full_total = logo_art::row_count + 3;
-    int hint_row = 0;
 
-    if (rows >= full_total) {
-        const int top = (rows - full_total) / 2;
-        const int left = std::max(0, (cols - logo_art::width) / 2);
-        for (int i = 0; i < logo_art::row_count; i++) {
-            draw_logo_row(top + i, left, logo_art::rows[i]);
-        }
-        attron(A_BOLD);
-        mvaddstr(top + logo_art::row_count + 1,
-                 std::max(0, (cols - (int)std::strlen(title)) / 2), title);
-        attroff(A_BOLD);
-        hint_row = top + logo_art::row_count + 2;
-    } else {
-        const int total = compact_rows + 3;
-        const int top = std::max(0, (rows - total) / 2);
-        attron(A_BOLD);
-        for (int i = 0; i < compact_rows && top + i < rows; i++) {
-            const int col =
-                std::max(0, (cols - (int)std::strlen(compact_art[i])) / 2);
-            mvaddstr(top + i, col, compact_art[i]);
-        }
-        attroff(A_BOLD);
-        if (top + compact_rows + 1 < rows) {
-            mvaddstr(top + compact_rows + 1,
-                     std::max(0, (cols - (int)std::strlen(title)) / 2), title);
-        }
-        hint_row = top + compact_rows + 2;
+    // The logo is square and terminal cells are roughly twice as tall as
+    // wide, so use two columns per row of image height.
+    const int max_cols = std::max(1, std::min(cols - 2, 80));
+    const int max_rows = std::max(1, rows - 3);
+    int image_rows = std::max(1, std::min(max_rows, max_cols / 2));
+    int image_cols = image_rows * 2;
+    if (image_cols > max_cols) {
+        image_cols = max_cols;
+        image_rows = std::max(1, image_cols / 2);
     }
 
+    const int content_rows = image_rows + 3;
+    const int top = std::max(0, (rows - content_rows) / 2);
+    const int left = std::max(0, (cols - image_cols) / 2);
+    const int title_row = top + image_rows + 1;
+    const int hint_row = title_row + 1;
+
+    attron(A_BOLD);
+    mvaddstr(title_row,
+             std::max(0, (cols - (int)std::strlen(title)) / 2), title);
+    attroff(A_BOLD);
     if (hint_row < rows) {
         mvaddstr(hint_row,
                  std::max(0, (cols - (int)std::strlen(hint)) / 2), hint);
     }
+
+    // Let ncurses place the cursor at the image origin, then emit the PNG
+    // directly via the Kitty graphics protocol without moving the cursor.
+    move(top, left);
     refresh();
+
+    const std::vector<unsigned char> png_bytes(
+        logo_image::png, logo_image::png + logo_image::png_size);
+    const std::string b64 = base64_encode(png_bytes);
+    std::string out = "\033_Ga=d,d=A\033\\";
+    append_kitty_image(out, b64, image_cols, image_rows);
+    std::fwrite(out.data(), 1, out.size(), stdout);
+    std::fflush(stdout);
+
     getch();
+
+    const char* clear = "\033_Ga=d,d=A\033\\";
+    std::fwrite(clear, 1, std::strlen(clear), stdout);
+    std::fflush(stdout);
     erase();
     refresh();
 }
@@ -847,6 +789,12 @@ void ui_set_status(const std::string& status)
     status_text = status;
 }
 
+void ui_set_default_quality(int quality)
+{
+    default_quality = std::clamp(quality, 1, 100);
+    modal_quality = default_quality;
+}
+
 void ui_show_preview(const std::vector<unsigned char>& png_bytes,
                      int display_cols, int display_rows)
 {
@@ -855,6 +803,13 @@ void ui_show_preview(const std::vector<unsigned char>& png_bytes,
     }
 
     werase(preview_win);
+    const bool alert_preview =
+        preview_bypassed_display || modal_mode == ModalMode::Crop;
+    const int preview_attr =
+        colors_enabled ? COLOR_PAIR(PAIR_RED) : A_BOLD;
+    if (alert_preview) {
+        wattron(preview_win, preview_attr);
+    }
     box(preview_win, 0, 0);
     if (preview_bypassed_display) {
         mvwprintw(preview_win, 0, 2, " Preview [ORIGINAL] ");
@@ -863,9 +818,13 @@ void ui_show_preview(const std::vector<unsigned char>& png_bytes,
     } else {
         mvwprintw(preview_win, 0, 2, " Preview ");
     }
-    wrefresh(preview_win);
+    if (alert_preview) {
+        wattroff(preview_win, preview_attr);
+    }
 
-    if (png_bytes.empty() || preview_inner_rows <= 0 || preview_inner_cols <= 0) {
+    if (png_bytes.empty() || preview_inner_rows <= 0 ||
+        preview_inner_cols <= 0) {
+        wrefresh(preview_win);
         return;
     }
 
@@ -876,13 +835,16 @@ void ui_show_preview(const std::vector<unsigned char>& png_bytes,
     const int offset_row =
         preview_inner_row + (preview_inner_rows - display_rows) / 2;
 
+    // Let ncurses place the cursor at the image origin and refresh the pane
+    // first. Kitty is told not to move the cursor (C=1), so ncurses's cursor
+    // tracking stays accurate for the next refresh of any pane.
+    wmove(preview_win, offset_row, offset_col - LEFT_WIDTH);
+    wrefresh(preview_win);
+
     const std::string b64 = base64_encode(png_bytes);
     std::string out;
-    // Delete previous placements, then center the image inside the preview
-    // pane using the Kitty graphics protocol.
+    // Delete previous placements, then draw the centered image at the cursor.
     out += "\033_Ga=d,d=A\033\\";
-    out += "\033[" + std::to_string(offset_row + 1) + ";" +
-           std::to_string(offset_col + 1) + "H";
     append_kitty_image(out, b64, display_cols, display_rows);
 
     std::fwrite(out.data(), 1, out.size(), stdout);
@@ -899,6 +861,109 @@ bool ui_is_resize_key(int key)
     return key == KEY_RESIZE;
 }
 
+namespace
+{
+bool is_directory_path(const std::filesystem::path& path)
+{
+    std::error_code ec;
+    return std::filesystem::is_directory(path, ec);
+}
+
+// Completes the longest common prefix of matching paths from the filesystem.
+// Directories get a trailing '/'. When several entries share a prefix, they
+// are listed in hint and the buffer is extended only to the common prefix.
+void complete_path_buffer(std::string& buffer, std::string& hint)
+{
+    hint.clear();
+    const size_t slash = buffer.find_last_of('/');
+    const std::string dir_part =
+        slash == std::string::npos ? std::string() : buffer.substr(0, slash + 1);
+    const std::string prefix =
+        slash == std::string::npos ? buffer : buffer.substr(slash + 1);
+    const std::string search_dir = dir_part.empty() ? "." : dir_part;
+
+    std::error_code ec;
+    std::filesystem::directory_iterator it(search_dir, ec);
+    if (ec) {
+        hint = "Cannot list directory: " + search_dir;
+        return;
+    }
+    std::vector<std::string> matches;
+    for (const std::filesystem::directory_entry& entry : it) {
+        const std::string name = entry.path().filename().string();
+        if (name.empty()) {
+            continue;
+        }
+        if (name[0] == '.' && (prefix.empty() || prefix[0] != '.')) {
+            continue;
+        }
+        if (name.compare(0, prefix.size(), prefix) == 0) {
+            matches.push_back(name);
+        }
+    }
+    if (matches.empty()) {
+        hint = "No matches";
+        return;
+    }
+    std::sort(matches.begin(), matches.end());
+    std::string common = matches.front();
+    for (const std::string& name : matches) {
+        size_t i = 0;
+        while (i < common.size() && i < name.size() &&
+               common[i] == name[i]) {
+            ++i;
+        }
+        common.resize(i);
+    }
+    std::string completed = common;
+    if (matches.size() == 1 &&
+        is_directory_path((std::filesystem::path(search_dir) / common))) {
+        completed.push_back('/');
+    }
+    buffer = dir_part + completed;
+    if (matches.size() > 1) {
+        std::string listing = "Tab:";
+        for (const std::string& name : matches) {
+            if (listing.size() + name.size() + 1 > 180) {
+                listing += " ...";
+                break;
+            }
+            listing += " " + name;
+        }
+        hint = listing;
+    }
+}
+
+// Completes the path argument of a command-mode line, preserving the command
+// prefix (and any extra leading whitespace) before the path.
+void complete_command_path(std::string& buffer, std::string& hint)
+{
+    static const char* const PREFIXES[] = {
+        "open ", "saveas ", "recipe load ", "recipe save ",
+    };
+    for (const char* prefix : PREFIXES) {
+        const size_t prefix_len = std::strlen(prefix);
+        if (buffer.compare(0, prefix_len, prefix) != 0) {
+            continue;
+        }
+        const std::string rest = buffer.substr(prefix_len);
+        const size_t lead_count = rest.find_first_not_of(" \t");
+        const std::string lead = lead_count == std::string::npos
+                                     ? rest
+                                     : rest.substr(0, lead_count);
+        std::string candidate = lead_count == std::string::npos
+                                    ? std::string()
+                                    : rest.substr(lead_count);
+        std::string local_hint;
+        complete_path_buffer(candidate, local_hint);
+        buffer = std::string(prefix) + lead + candidate;
+        hint = local_hint;
+        return;
+    }
+    hint = "Tab completes paths after :open, :saveas, :recipe load/save";
+}
+} // namespace
+
 bool ui_prompt_save_path(std::string& path, const std::string& extension)
 {
     if (hotkey_win == nullptr) {
@@ -907,9 +972,10 @@ bool ui_prompt_save_path(std::string& path, const std::string& extension)
 
     const std::string label_name = format_label_from_extension(extension);
     const int menu_attr =
-        colors_enabled ? COLOR_PAIR(PAIR_SAVE_BG) : A_NORMAL;
+        colors_enabled ? COLOR_PAIR(PAIR_MAGENTA) : A_NORMAL;
 
     std::string buffer;
+    std::string completion_hint;
     curs_set(1);
     while (true) {
         werase(hotkey_win);
@@ -929,9 +995,12 @@ bool ui_prompt_save_path(std::string& path, const std::string& extension)
             shown = shown.substr(shown.size() - (size_t)avail);
         }
         mvwaddnstr(hotkey_win, 1, 1, (label + shown).c_str(), inner);
+        if (!completion_hint.empty()) {
+            draw_line(hotkey_win, 2, completion_hint);
+        }
         draw_line(hotkey_win, 3,
-                  "Enter saves. If you omit the extension, " + extension +
-                      " is added.");
+                  "Enter saves. Tab completes paths. Extension " + extension +
+                      " is added if omitted.");
         draw_line(hotkey_win, 4,
                   "Relative paths save from this folder; absolute paths start with /.");
         draw_line(hotkey_win, 5,
@@ -954,12 +1023,16 @@ bool ui_prompt_save_path(std::string& path, const std::string& extension)
             path.clear();
             return false;
         }
-        if (ch == KEY_BACKSPACE || ch == 127 || ch == 8) {
+        if (ch == '\t') {
+            complete_path_buffer(buffer, completion_hint);
+        } else if (ch == KEY_BACKSPACE || ch == 127 || ch == 8) {
             if (!buffer.empty()) {
                 buffer.pop_back();
             }
+            completion_hint.clear();
         } else if (ch >= 32 && ch <= 126 && buffer.size() < 240) {
             buffer.push_back((char)ch);
+            completion_hint.clear();
         }
     }
     curs_set(0);
@@ -970,6 +1043,115 @@ bool ui_prompt_save_path(std::string& path, const std::string& extension)
     return true;
 }
 
+bool ui_prompt_open_path(std::string& path, const std::string& error)
+{
+    if (hotkey_win == nullptr) {
+        return false;
+    }
+    const int menu_attr =
+        colors_enabled ? COLOR_PAIR(PAIR_GREEN) : A_NORMAL;
+    std::string buffer;
+    std::string completion_hint;
+    std::string shown_error = error;
+    curs_set(1);
+    while (true) {
+        werase(hotkey_win);
+        if (colors_enabled) {
+            wattron(hotkey_win, menu_attr);
+        } else {
+            wattron(hotkey_win, A_BOLD);
+        }
+        box(hotkey_win, 0, 0);
+        mvwprintw(hotkey_win, 0, 2, " Open image ");
+        const int inner = std::max(0, getmaxx(hotkey_win) - 2);
+        const std::string label = "Open: ";
+        const int avail = std::max(0, inner - (int)label.size());
+        std::string shown = buffer;
+        if ((int)shown.size() > avail) {
+            shown = shown.substr(shown.size() - (size_t)avail);
+        }
+        mvwaddnstr(hotkey_win, 1, 1, (label + shown).c_str(), inner);
+        if (!shown_error.empty()) {
+            draw_line(hotkey_win, 2, "Error: " + shown_error);
+        } else if (!completion_hint.empty()) {
+            draw_line(hotkey_win, 2, completion_hint);
+        }
+        draw_line(hotkey_win, 3,
+                  "Enter opens. Tab completes paths. Esc quits.");
+        draw_line(hotkey_win, 4,
+                  "Relative paths use this folder; absolute paths start with /.");
+        draw_line(hotkey_win, 5,
+                  "PNG, JPEG, WebP, BMP, TIFF (any image OpenCV can read).");
+        draw_line(hotkey_win, 6, "Type a path and press Enter.");
+        wattroff(hotkey_win, colors_enabled ? menu_attr : A_BOLD);
+        const int col = std::min(1 + (int)label.size() + (int)shown.size(),
+                                 getmaxx(hotkey_win) - 2);
+        wmove(hotkey_win, 1, std::max(1, col));
+        wrefresh(hotkey_win);
+
+        const int ch = getch();
+        if (ch == '\n' || ch == '\r' || ch == KEY_ENTER) {
+            if (buffer.empty()) {
+                shown_error = "No file name entered";
+                continue;
+            }
+            break;
+        }
+        if (ch == 27) {
+            curs_set(0);
+            path.clear();
+            return false;
+        }
+        if (ch == '\t') {
+            complete_path_buffer(buffer, completion_hint);
+            shown_error.clear();
+        } else if (ch == KEY_BACKSPACE || ch == 127 || ch == 8) {
+            if (!buffer.empty()) {
+                buffer.pop_back();
+            }
+            completion_hint.clear();
+            shown_error.clear();
+        } else if (ch >= 32 && ch <= 126 && buffer.size() < 240) {
+            buffer.push_back((char)ch);
+            completion_hint.clear();
+            shown_error.clear();
+        }
+    }
+    curs_set(0);
+    path = buffer;
+    return true;
+}
+
+bool ui_confirm_overwrite(const std::string& path)
+{
+    if (hotkey_win == nullptr) {
+        return false;
+    }
+    const int menu_attr =
+        colors_enabled ? COLOR_PAIR(PAIR_MAGENTA) : A_NORMAL;
+    werase(hotkey_win);
+    if (colors_enabled) {
+        wattron(hotkey_win, menu_attr);
+    } else {
+        wattron(hotkey_win, A_BOLD);
+    }
+    box(hotkey_win, 0, 0);
+    mvwprintw(hotkey_win, 0, 2, " Overwrite existing file? ");
+    const int inner = std::max(0, getmaxx(hotkey_win) - 2);
+    draw_line(hotkey_win, 1, "File already exists:");
+    std::string shown = path;
+    if ((int)shown.size() > inner) {
+        const int keep = std::max(0, inner - 3);
+        shown = "..." + shown.substr(shown.size() - (size_t)keep);
+    }
+    draw_line(hotkey_win, 2, shown);
+    draw_line(hotkey_win, 4, "Press y to overwrite. Any other key cancels.");
+    wattroff(hotkey_win, colors_enabled ? menu_attr : A_BOLD);
+    wrefresh(hotkey_win);
+    const int ch = getch();
+    return ch == 'y' || ch == 'Y';
+}
+
 bool ui_prompt_command(std::string& command)
 {
     if (hotkey_win == nullptr) {
@@ -977,8 +1159,9 @@ bool ui_prompt_command(std::string& command)
     }
 
     const int menu_attr =
-        colors_enabled ? COLOR_PAIR(PAIR_COMMAND_BG) : A_NORMAL;
+        colors_enabled ? COLOR_PAIR(PAIR_GREEN) : A_NORMAL;
     std::string buffer;
+    std::string completion_hint;
     curs_set(1);
     while (true) {
         werase(hotkey_win);
@@ -997,12 +1180,15 @@ bool ui_prompt_command(std::string& command)
             shown = shown.substr(shown.size() - (size_t)avail);
         }
         mvwaddnstr(hotkey_win, 1, 1, (label + shown).c_str(), inner);
+        if (!completion_hint.empty()) {
+            draw_line(hotkey_win, 2, completion_hint);
+        }
         draw_line(hotkey_win, 3,
-                  ":save [png|jpg|webp|bmp|tiff]   :saveas <path>");
+                  ":save [png|jpg|webp|bmp|tiff] [quality]   :saveas <path>");
         draw_line(hotkey_win, 4,
-                  ":open <path>   :reset   :q");
+                  ":open <path>   :reset   :recipe load/save <path>   :q");
         draw_line(hotkey_win, 5,
-                  "Relative paths use this folder; absolute paths start with /.");
+                  "Tab completes paths. Relative paths use this folder; absolute start with /.");
         draw_line(hotkey_win, 6, "Enter runs command. Esc cancels.");
         wattroff(hotkey_win, colors_enabled ? menu_attr : A_BOLD);
         const int col = std::min(1 + (int)label.size() + (int)shown.size(),
@@ -1019,12 +1205,16 @@ bool ui_prompt_command(std::string& command)
             command.clear();
             return false;
         }
-        if (ch == KEY_BACKSPACE || ch == 127 || ch == 8) {
+        if (ch == '\t') {
+            complete_command_path(buffer, completion_hint);
+        } else if (ch == KEY_BACKSPACE || ch == 127 || ch == 8) {
             if (!buffer.empty()) {
                 buffer.pop_back();
             }
+            completion_hint.clear();
         } else if (ch >= 32 && ch <= 126 && buffer.size() < 240) {
             buffer.push_back((char)ch);
+            completion_hint.clear();
         }
     }
     curs_set(0);
@@ -1151,6 +1341,46 @@ UiAction ui_handle_key(int key, Editor& editor, const PictureInfo& info)
         }
     }
 
+    if (modal_mode == ModalMode::SaveQuality) {
+        auto adjust_quality = [&](int delta) {
+            modal_quality = std::clamp(modal_quality + delta, 1, 100);
+        };
+        switch (key) {
+            case 27:
+                modal_mode = ModalMode::None;
+                ui_set_status("Save cancelled");
+                return UiEvent::Redraw;
+            case 'h':
+            case KEY_LEFT:
+                adjust_quality(-5);
+                return UiEvent::Redraw;
+            case 'l':
+            case KEY_RIGHT:
+                adjust_quality(5);
+                return UiEvent::Redraw;
+            case 'H':
+                adjust_quality(-1);
+                return UiEvent::Redraw;
+            case 'L':
+                adjust_quality(1);
+                return UiEvent::Redraw;
+            case '\n':
+            case '\r':
+            case KEY_ENTER: {
+                const bool save_as = modal_save_as;
+                const std::string extension = modal_extension;
+                modal_mode = ModalMode::None;
+                ui_set_status(save_as
+                                  ? "Choose save path for " + extension
+                                  : "Saving as " + extension);
+                return UiAction(save_as ? UiEvent::SaveAs : UiEvent::Save,
+                                extension, modal_quality);
+            }
+            default:
+                return UiEvent::None;
+        }
+    }
+
     if (modal_mode != ModalMode::None) {
         const int count = modal_item_count();
         if (key == 27) {
@@ -1230,9 +1460,15 @@ UiAction ui_handle_key(int key, Editor& editor, const PictureInfo& info)
                                   filters::kind_name(kind));
                     return UiEvent::Changed;
                 }
-                const std::string extension =
-                    SAVE_FORMATS[modal_index].extension;
+                const SaveFormat& format = SAVE_FORMATS[modal_index];
                 const bool save_as = modal_save_as;
+                if (format.lossy) {
+                    modal_extension = format.extension;
+                    modal_quality = default_quality;
+                    modal_mode = ModalMode::SaveQuality;
+                    return UiEvent::Redraw;
+                }
+                const std::string extension = format.extension;
                 modal_mode = ModalMode::None;
                 ui_set_status(save_as
                                   ? "Choose save path for " + extension
@@ -1259,7 +1495,7 @@ UiAction ui_handle_key(int key, Editor& editor, const PictureInfo& info)
             editor.begin_transform_session();
             modal_mode = ModalMode::Crop;
             crop_aspect_index = 0;
-            return UiEvent::Redraw;
+            return UiEvent::Changed;
         case 'X':
             editor.toggle_bypass_preview();
             if (editor.bypass_preview()) {
@@ -1273,12 +1509,14 @@ UiAction ui_handle_key(int key, Editor& editor, const PictureInfo& info)
             modal_index = 0;
             modal_scroll = 0;
             modal_save_as = false;
+            modal_quality = default_quality;
             return UiEvent::Redraw;
         case 'S':
             modal_mode = ModalMode::SaveFormat;
             modal_index = 0;
             modal_scroll = 0;
             modal_save_as = true;
+            modal_quality = default_quality;
             return UiEvent::Redraw;
         case 'a':
             modal_mode = ModalMode::AddFilter;

@@ -1,15 +1,18 @@
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <filesystem>
 #include <iostream>
 #include <string>
 #include <system_error>
+#include <unistd.h>
 #include <vector>
 
 #include <opencv2/core.hpp>
 
 #include "editor.hpp"
+#include "recipe.hpp"
 #include "renderer.hpp"
 #include "ui.hpp"
 
@@ -17,6 +20,119 @@ namespace
 {
 constexpr int CELL_WIDTH = 8;
 constexpr int CELL_HEIGHT = 16;
+
+std::string trim_whitespace(const std::string& text);
+
+struct CliOptions
+{
+    std::string image;
+    std::string recipe_path;
+    std::string out_path;
+    int quality = 85;
+    bool force = false;
+    bool help = false;
+    bool list_filters = false;
+};
+
+bool file_exists(const std::string& path)
+{
+    std::error_code ec;
+    return std::filesystem::exists(path, ec);
+}
+
+bool parse_quality_text(const std::string& text, int& out)
+{
+    const std::string trimmed = trim_whitespace(text);
+    if (trimmed.empty()) {
+        return false;
+    }
+    int value = 0;
+    const char* begin = trimmed.data();
+    const char* end = begin + trimmed.size();
+    const auto result = std::from_chars(begin, end, value);
+    if (result.ec != std::errc() || result.ptr != end ||
+        value < 1 || value > 100) {
+        return false;
+    }
+    out = value;
+    return true;
+}
+
+void print_usage(std::ostream& out)
+{
+    out << "Usage: dead_pixel [<image>] [options]\n"
+           "\n"
+           "With no image, opens the splash then an image-path prompt.\n"
+           "\n"
+           "Options:\n"
+           "  --recipe <path>   load a filter recipe on startup\n"
+           "  --out <path>      headless: render image + recipe to <path> and exit\n"
+           "  --quality <1-100> lossy save quality for JPEG/WebP (default 85)\n"
+           "  --force           allow --out to overwrite an existing file\n"
+           "  --list-filters    print filter categories and names\n"
+           "  --help            show this help\n";
+}
+
+void print_filters(std::ostream& out)
+{
+    for (int c = 0; c < filters::filter_category_count(); ++c) {
+        const filters::FilterCategory& category = filters::filter_category(c);
+        out << category.name << ":\n";
+        for (int i = 0; i < category.count; ++i) {
+            out << "  " << filters::kind_name(category.kinds[i]) << '\n';
+        }
+    }
+}
+
+bool parse_cli(int argc, char** argv, CliOptions& options,
+               std::string& error)
+{
+    for (int i = 1; i < argc; ++i) {
+        const std::string arg = argv[i];
+        auto require_value = [&](const std::string& name,
+                                 std::string& target) -> bool {
+            if (i + 1 >= argc) {
+                error = "Missing value for " + name;
+                return false;
+            }
+            target = argv[++i];
+            return true;
+        };
+        if (arg == "--help" || arg == "-h") {
+            options.help = true;
+        } else if (arg == "--force") {
+            options.force = true;
+        } else if (arg == "--list-filters") {
+            options.list_filters = true;
+        } else if (arg == "--recipe") {
+            if (!require_value(arg, options.recipe_path)) {
+                return false;
+            }
+        } else if (arg == "--out") {
+            if (!require_value(arg, options.out_path)) {
+                return false;
+            }
+        } else if (arg == "--quality") {
+            std::string text;
+            if (!require_value(arg, text)) {
+                return false;
+            }
+            if (!parse_quality_text(text, options.quality)) {
+                error = "--quality expects an integer from 1 to 100";
+                return false;
+            }
+        } else if (!arg.empty() && arg[0] == '-' && arg != "-") {
+            error = "Unknown option: " + arg;
+            return false;
+        } else if (options.image.empty()) {
+            options.image = arg;
+        } else {
+            error = "Unexpected argument: " + arg;
+            return false;
+        }
+    }
+    return true;
+}
 
 std::string make_output_path(const std::string& source,
                              const std::string& extension)
@@ -144,16 +260,62 @@ std::string normalize_save_path(const std::string& raw,
 
 int main(int argc, char** argv)
 {
-    if (argc < 2) {
-        std::cerr << "Usage: dead_pixel <image>\n";
+    CliOptions options;
+    std::string cli_error;
+    if (!parse_cli(argc, argv, options, cli_error)) {
+        std::cerr << cli_error << '\n';
+        print_usage(std::cerr);
+        return 1;
+    }
+    if (options.help) {
+        print_usage(std::cout);
+        return 0;
+    }
+    if (options.list_filters) {
+        print_filters(std::cout);
+        return 0;
+    }
+
+    filters::FilterStack cli_recipe;
+    if (!options.recipe_path.empty()) {
+        std::string recipe_error;
+        if (!recipe::load_file(options.recipe_path, cli_recipe,
+                               recipe_error)) {
+            std::cerr << "Recipe error: " << recipe_error << '\n';
+            return 1;
+        }
+    }
+
+    const bool has_image = !options.image.empty();
+    if (!has_image && (!options.out_path.empty() || !isatty(STDIN_FILENO) ||
+                       !isatty(STDOUT_FILENO))) {
+        std::cerr << "No image given\n";
+        print_usage(std::cerr);
         return 1;
     }
 
     ImageRenderer renderer;
     std::string error;
-    if (!renderer.load(argv[1], error)) {
+    if (has_image && !renderer.load(options.image, error)) {
         std::cerr << error << '\n';
         return 1;
+    }
+
+    if (!options.out_path.empty()) {
+        if (!options.force && file_exists(options.out_path)) {
+            std::cerr << "Refusing to overwrite existing file: "
+                      << options.out_path
+                      << " (pass --force to overwrite)\n";
+            return 1;
+        }
+        if (!renderer.save_image(options.out_path, transforms::Transform{},
+                                 cli_recipe, options.quality)) {
+            std::cerr << "Save failed: could not write " << options.out_path
+                      << '\n';
+            return 1;
+        }
+        std::cout << "Saved: " << options.out_path << '\n';
+        return 0;
     }
 
     UiLayout layout;
@@ -161,14 +323,37 @@ int main(int argc, char** argv)
         std::cerr << "Terminal too small (need at least 66 columns and 14 rows)\n";
         return 1;
     }
+    ui_set_default_quality(options.quality);
 
     ui_show_splash();
 
     Editor editor;
+    if (!cli_recipe.empty()) {
+        editor.replace_stack(std::move(cli_recipe));
+    }
     PictureInfo info;
-    info.filename = basename_of(renderer.source_path());
-    info.width = renderer.width();
-    info.height = renderer.height();
+    if (has_image) {
+        info.filename = basename_of(renderer.source_path());
+        info.width = renderer.width();
+        info.height = renderer.height();
+    } else {
+        ui_draw_panes(editor, info);
+        ui_show_preview({}, 0, 0);
+        std::string open_error;
+        while (true) {
+            std::string path;
+            if (!ui_prompt_open_path(path, open_error)) {
+                ui_shutdown();
+                return 0;
+            }
+            if (renderer.load(path, open_error)) {
+                info.filename = basename_of(renderer.source_path());
+                info.width = renderer.width();
+                info.height = renderer.height();
+                break;
+            }
+        }
+    }
 
     int preview_width = layout.preview_cols * CELL_WIDTH;
     int preview_height = layout.preview_rows * CELL_HEIGHT;
@@ -206,7 +391,12 @@ int main(int argc, char** argv)
 
     auto draw_panels = [&]() { ui_draw_panes(editor, info); };
 
-    ui_set_status("Stack empty - press a to add a filter");
+    if (!options.recipe_path.empty()) {
+        ui_set_status("Loaded recipe: " + options.recipe_path + " (" +
+                      std::to_string(editor.size()) + " filters)");
+    } else {
+        ui_set_status("Stack empty - press a to add a filter");
+    }
     draw_panels();
     refresh_preview();
 
@@ -286,19 +476,41 @@ int main(int argc, char** argv)
                 continue;
             }
             if (name == "save") {
+                std::string format_arg = args;
+                std::string quality_arg;
+                const size_t split = args.find_first_of(" \t");
+                if (split != std::string::npos) {
+                    format_arg = args.substr(0, split);
+                    quality_arg = trim_whitespace(args.substr(split + 1));
+                }
                 std::string extension = ".png";
-                if (!args.empty()) {
-                    extension = extension_from_format_name(args);
+                if (!format_arg.empty()) {
+                    extension = extension_from_format_name(format_arg);
                     if (extension.empty()) {
-                        ui_set_status("Unknown format: " + args);
+                        ui_set_status("Unknown format: " + format_arg);
                         draw_panels();
                         continue;
                     }
                 }
+                int quality = options.quality;
+                if (!quality_arg.empty() &&
+                    !parse_quality_text(quality_arg, quality)) {
+                    ui_set_status("Quality must be an integer from 1 to 100");
+                    draw_panels();
+                    continue;
+                }
                 const std::string output =
                     make_output_path(renderer.source_path(), extension);
+                if (file_exists(output)) {
+                    draw_panels();
+                    if (!ui_confirm_overwrite(output)) {
+                        ui_set_status("Save cancelled - file exists: " + output);
+                        draw_panels();
+                        continue;
+                    }
+                }
                 if (renderer.save_image(output, editor.transform(),
-                                        editor.stack())) {
+                                        editor.stack(), quality)) {
                     ui_set_status("Saved: " + output);
                 } else {
                     ui_set_status("Save failed: could not write " + output);
@@ -322,15 +534,111 @@ int main(int argc, char** argv)
                     normalize_save_path(args, expected, path_error);
                 if (normalized.empty()) {
                     ui_set_status("Save failed: " + path_error);
-                } else if (renderer.save_image(normalized,
-                                               editor.transform(),
-                                               editor.stack())) {
+                } else if (file_exists(normalized)) {
+                    draw_panels();
+                    if (!ui_confirm_overwrite(normalized)) {
+                        ui_set_status("Save cancelled - file exists: " +
+                                      normalized);
+                    } else if (renderer.save_image(normalized,
+                                                   editor.transform(),
+                                                   editor.stack(),
+                                                   options.quality)) {
+                        ui_set_status("Saved: " + normalized);
+                    } else {
+                        ui_set_status("Save failed: could not write " +
+                                      normalized +
+                                      " (check folder permissions)");
+                    }
+                } else if (renderer.save_image(normalized, editor.transform(),
+                                               editor.stack(),
+                                               options.quality)) {
                     ui_set_status("Saved: " + normalized);
                 } else {
                     ui_set_status("Save failed: could not write " +
                                   normalized + " (check folder permissions)");
                 }
                 draw_panels();
+                continue;
+            }
+            if (name == "recipe") {
+                auto recipe_usage = [&]() {
+                    ui_set_status("Usage: :recipe load <path> | :recipe save <path>");
+                    draw_panels();
+                };
+                std::string subcommand = args;
+                std::string path;
+                const size_t split = args.find_first_of(" \t");
+                if (split != std::string::npos) {
+                    subcommand = args.substr(0, split);
+                    path = trim_whitespace(args.substr(split + 1));
+                } else if (!args.empty()) {
+                    subcommand = args;
+                    path.clear();
+                }
+                if (subcommand == "load") {
+                    if (path.empty()) {
+                        recipe_usage();
+                        continue;
+                    }
+                    filters::FilterStack loaded;
+                    std::string recipe_error;
+                    std::string loaded_path = path;
+                    bool loaded_ok =
+                        recipe::load_file(loaded_path, loaded, recipe_error);
+                    if (!loaded_ok &&
+                        std::filesystem::path(path).extension().empty()) {
+                        const std::string with_extension = path + ".recipe";
+                        std::string retry_error;
+                        if (recipe::load_file(with_extension, loaded,
+                                              retry_error)) {
+                            loaded_ok = true;
+                            loaded_path = with_extension;
+                        } else {
+                            recipe_error = retry_error;
+                        }
+                    }
+                    if (!loaded_ok) {
+                        ui_set_status("Recipe load failed: " + recipe_error);
+                    } else {
+                        editor.replace_stack(std::move(loaded));
+                        ui_set_status("Loaded recipe: " + loaded_path + " (" +
+                                      std::to_string(editor.size()) +
+                                      " filters)");
+                        draw_panels();
+                        refresh_preview();
+                        continue;
+                    }
+                    draw_panels();
+                    continue;
+                }
+                if (subcommand == "save") {
+                    if (path.empty()) {
+                        recipe_usage();
+                        continue;
+                    }
+                    if (std::filesystem::path(path).extension().empty()) {
+                        path += ".recipe";
+                    }
+                    if (file_exists(path)) {
+                        draw_panels();
+                        if (!ui_confirm_overwrite(path)) {
+                            ui_set_status("Recipe save cancelled - file exists: " +
+                                          path);
+                            draw_panels();
+                            continue;
+                        }
+                    }
+                    std::string recipe_error;
+                    if (recipe::save_file(path, editor.stack(),
+                                          recipe_error)) {
+                        ui_set_status("Saved recipe: " + path);
+                    } else {
+                        ui_set_status("Recipe save failed: " + recipe_error);
+                    }
+                    draw_panels();
+                    continue;
+                }
+                recipe_usage();
                 continue;
             }
             ui_set_status("Unknown command: " + name);
@@ -340,8 +648,16 @@ int main(int argc, char** argv)
         if (event == UiEvent::Save) {
             const std::string output =
                 make_output_path(renderer.source_path(), action.extension);
+            if (file_exists(output)) {
+                draw_panels();
+                if (!ui_confirm_overwrite(output)) {
+                    ui_set_status("Save cancelled - file exists: " + output);
+                    draw_panels();
+                    continue;
+                }
+            }
             if (renderer.save_image(output, editor.transform(),
-                                    editor.stack())) {
+                                    editor.stack(), action.quality)) {
                 ui_set_status("Saved: " + output);
             } else {
                 ui_set_status("Save failed: could not write " + output);
@@ -350,6 +666,9 @@ int main(int argc, char** argv)
             continue;
         }
         if (event == UiEvent::SaveAs) {
+            // Restore the normal panes before prompting so the filter list is
+            // back to its normal color and only the prompt box is highlighted.
+            draw_panels();
             std::string path;
             if (!ui_prompt_save_path(path, action.extension)) {
                 ui_set_status("Save cancelled");
@@ -359,9 +678,13 @@ int main(int argc, char** argv)
                     normalize_save_path(path, action.extension, path_error);
                 if (normalized.empty()) {
                     ui_set_status("Save failed: " + path_error);
+                } else if (file_exists(normalized) &&
+                           !ui_confirm_overwrite(normalized)) {
+                    ui_set_status("Save cancelled - file exists: " + normalized);
                 } else if (renderer.save_image(normalized,
                                                editor.transform(),
-                                               editor.stack())) {
+                                               editor.stack(),
+                                               action.quality)) {
                     ui_set_status("Saved: " + normalized);
                 } else {
                     ui_set_status("Save failed: could not write " +

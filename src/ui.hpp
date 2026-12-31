@@ -36,11 +36,14 @@ struct UiAction
 {
     UiEvent event = UiEvent::None;
     std::string extension; // chosen save format extension, e.g. ".png"
+    int quality = 85;      // JPEG/WebP quality, 1..100
 
     UiAction() = default;
     UiAction(UiEvent e) : event(e) {}
     UiAction(UiEvent e, std::string ext)
         : event(e), extension(std::move(ext)) {}
+    UiAction(UiEvent e, std::string ext, int q)
+        : event(e), extension(std::move(ext)), quality(q) {}
 };
 
 bool ui_init(UiLayout* layout);
@@ -48,11 +51,14 @@ bool ui_resize(UiLayout* layout);
 void ui_show_splash();
 void ui_draw_panes(const Editor& editor, const PictureInfo& info);
 void ui_set_status(const std::string& status);
+void ui_set_default_quality(int quality);
 void ui_show_preview(const std::vector<unsigned char>& png_bytes,
                      int display_cols, int display_rows);
 int ui_read_key();
 bool ui_is_resize_key(int key);
 bool ui_prompt_save_path(std::string& path, const std::string& extension);
+bool ui_prompt_open_path(std::string& path, const std::string& error);
+bool ui_confirm_overwrite(const std::string& path);
 bool ui_prompt_command(std::string& command);
 void ui_shutdown();
 

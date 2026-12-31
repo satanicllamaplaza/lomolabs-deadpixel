@@ -1,6 +1,7 @@
 #include "renderer.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <type_traits>
 #include <opencv2/imgcodecs.hpp>
@@ -822,13 +823,29 @@ cv::Mat ImageRenderer::render(const transforms::Transform& transform,
 
 bool ImageRenderer::save_image(const std::string& path,
                                const transforms::Transform& transform,
-                               const filters::FilterStack& stack) const
+                               const filters::FilterStack& stack,
+                               int quality) const
 {
     const cv::Mat image = render(transform, stack);
     if (image.empty()) {
         return false;
     }
-    return cv::imwrite(path, image);
+    std::vector<int> params;
+    const size_t dot = path.find_last_of('.');
+    std::string extension;
+    if (dot != std::string::npos) {
+        extension = path.substr(dot);
+        for (char& c : extension) {
+            c = static_cast<char>(std::tolower((unsigned char)c));
+        }
+    }
+    const int clamped_quality = std::clamp(quality, 1, 100);
+    if (extension == ".jpg" || extension == ".jpeg") {
+        params = {cv::IMWRITE_JPEG_QUALITY, clamped_quality};
+    } else if (extension == ".webp") {
+        params = {cv::IMWRITE_WEBP_QUALITY, clamped_quality};
+    }
+    return cv::imwrite(path, image, params);
 }
 
 bool ImageRenderer::encode_png(const cv::Mat& image,

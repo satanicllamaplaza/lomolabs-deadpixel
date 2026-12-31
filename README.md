@@ -80,13 +80,12 @@ Initial filters (each stacks independently, with a display bar and value):
 | glitch | 0–100% | 50% | deterministic horizontal band shifts |
 | border | 0–20% | 5% | cream frame around the image |
 
-On startup a splash screen shows the Dead Pixel character in the block/shade
-style used by terminal UIs (full blocks `█▓▒░` fade across each form) with the
-`LomoLabs DeadPixel` brand (press any key to continue). The logo lives in
-`src/logo_art.hpp` with inline color markers (`{k}`, `{d}`, `{m}`, `{l}`,
-`{w}`, `{c}`, `{r}`) that map to the terminal's standard palette colors via
-ncurses pairs, so the user's theme chooses the actual shades. The brand also
-stays visible in the side-pane title.
+On startup a splash screen shows the Dead Pixel logo image centered in the
+terminal with the `LomoLabs DeadPixel` brand and `press any key to continue`.
+The image is `deadPixel_logo_reference.png` resized to a compact 400×400 PNG
+at `assets/dead_pixel_logo.png` and embedded into the binary at configure
+time; it is drawn with the Kitty graphics protocol like the preview. The brand
+also stays visible in the side-pane title.
 
 ### Controls (vim-style)
 
@@ -118,8 +117,9 @@ stays visible in the side-pane title.
 - `?` — open the scrollable help overlay (`j`/`k` scroll, `Esc` closes)
 - `:` — command mode (see below)
 - `s` — open the save-format menu, then `j`/`k` + `Enter` to save as
-  `<name>_dead_pixel.<ext>`
-- `S` — open the save-format menu, choose a format, then enter a path
+  `<name>_dead_pixel.<ext>` (JPEG/WebP then ask for a quality)
+- `S` — open the save-format menu, choose a format (and quality for
+  JPEG/WebP), then enter a path (Tab completes paths)
 - `Esc` — cancel picker/format menu / clear status
 - `q` — quit
 
@@ -127,29 +127,48 @@ stays visible in the side-pane title.
 
 Press `:` to open the command line:
 
-- `:save [png|jpg|webp|bmp|tiff]` — save to the default output path (PNG if
-  no format given)
+- `:save [png|jpg|webp|bmp|tiff] [quality]` — save to the default output path
+  (PNG if no format given; optional quality 1–100 for JPEG/WebP)
 - `:saveas <path>` — save to a specific path; extension selects the format,
   or `.png` is added when omitted
 - `:open <path>` — load a different source image while keeping the current
   filter stack
 - `:reset` — clear the filter stack (undoable)
+- `:recipe load <path>` — replace the stack with a recipe file (undoable;
+  `.recipe` is appended if no extension is given and the path is not found)
+- `:recipe save <path>` — write the current filter stack to a recipe file
+  (`.recipe` is appended when no extension is given; existing files ask before
+  overwriting)
 - `:q` / `:quit` — quit
 
-Modal menus use distinct terminal-palette colors so the active mode is obvious:
-filter picker = cyan (same color through both nested levels), save menu/prompt
-= magenta, help = blue, crop mode = red, command prompt = green; selected rows
-use yellow.
+In command mode, `Tab` completes the path argument of `:open`, `:saveas`,
+`:recipe load`, and `:recipe save`.
+
+Modal menus tint the foreground of the active box (border + text) only, leaving
+backgrounds untouched so the UI stays light: filter picker = cyan (same color
+through both nested levels), save format/quality and save-path prompt =
+magenta, help = blue, crop mode = red, command prompt = green. Only one box is
+highlighted at a time: side-pane menus tint the filter list, while path/command
+prompts tint the key-controls box. The highlighted row uses a yellow
+background. The preview box border/title turns red in crop mode and while `X`
+shows the bypassed original.
 
 ### Saving and the Save-as guide
 
 Save formats offered in the format menu: **PNG**, **JPEG**, **WebP**, **BMP**,
-and **TIFF**. Both save commands render the full-resolution original through
-the current filter stack and write it in the chosen format.
+and **TIFF**. For lossy formats (**JPEG**, **WebP**) a quality slider step
+follows the format menu: `h`/`l` changes by 5, `H`/`L` by 1 (range 1–100%,
+default 85 or `--quality`), `Enter` confirms, `Esc` cancels. Lossless formats
+skip straight ahead. Both save commands render the full-resolution original
+through the current filter stack and write it in the chosen format.
 
 - `s` saves next to the source image as
   `<source_stem>_dead_pixel.<ext>` and reports the exact path in the status bar.
-- `S` first picks the format, then opens a `Save as <FORMAT>` prompt:
+- `S` first picks the format (and quality if lossy), then opens a
+  `Save as <FORMAT>` prompt:
+  - Press `Tab` to complete paths: matching entries extend to their longest
+    common prefix (directories gain a trailing `/`); ambiguous matches are
+    listed in the prompt.
   - Type a **relative path** (for example `edited.jpg` or `out/shot.webp`) to
     save from the folder where `dead_pixel` was launched.
   - Type an **absolute path** (starts with `/`, for example
@@ -161,7 +180,9 @@ the current filter stack and write it in the chosen format.
     rejected with a clear error and nothing is written.
   - The destination folder must already exist.
   - Spaces in names are allowed; the path is passed directly to the writer.
-  - Existing files with the same path are overwritten.
+  - If the target file already exists, an overwrite prompt appears; press `y`
+    to replace it, any other key cancels. The same prompt guards `s`,
+    `:save`, and `:saveas`.
   - `Enter` saves, `Esc` cancels. Both success and failure reasons appear in
     the status bar.
 
@@ -173,16 +194,57 @@ the current filter stack and write it in the chosen format.
 - **bottom bar** — filename, dimensions, selected filter, key bindings,
   picker prompt, and status message
 
+### Recipes
+
+Recipes are plain line-based text files holding a filter stack (no geometry
+or crop data) that round-trip through `:recipe save` / `:recipe load` and
+`--recipe`. The conventional extension is `.recipe` (added automatically when
+omitted):
+
+```
+dead_pixel_recipe 1
+red gain 130
+- vignette 50
+grayscale 80
+```
+
+- First meaningful line must be `dead_pixel_recipe 1`.
+- One filter per line: `<filter name> <value>` in stack order. Prefix with
+  `- ` to keep the entry disabled.
+- Filter names are the lowercase names shown in the add-filter menu
+  (`--list-filters` prints them all).
+- Values must be within each filter's range; blank lines and `#` comments are
+  ignored. Any error rejects the whole file without changing the stack.
+
+### CLI flags
+
+```sh
+./build/dead_pixel <image> [--recipe <path>] [--out <path>]
+                            [--quality <1-100>] [--force]
+./build/dead_pixel --list-filters
+./build/dead_pixel --help
+```
+
+- `--recipe <path>` — load a filter recipe on startup (interactive or headless).
+- `--out <path>` — headless mode: render image + recipe to `<path>` and exit
+  without starting the TUI.
+- `--quality <1-100>` — default/headless JPEG/WebP quality (default 85).
+- `--force` — allow `--out` to overwrite an existing file (without it,
+  headless mode refuses to clobber an existing destination).
+- `--list-filters` — print filter categories and names.
+
 ## Layout
 
 ```
 deadpixel/
   AGENTS.md          agent instructions for this repo
+  assets/
+    dead_pixel_logo.png  embedded splash logo (400x400, resized/optimized)
   src/
     filter_stack.*   variant-based filter parameter structs, categories, stack
+    recipe.*         line-based filter-stack recipe serialize/parse/files
     transform.hpp    non-destructive crop/rotate/flip/straighten geometry
     editor.*         selection, yank register, transform, undo/redo snapshots
-    logo_art.hpp     colored Dead Pixel block art with palette markers
     renderer.*       immutable source image + transform + stack render
     ui.*             ncurses panes, modals, splash, key handling, Kitty output
     main.*           wiring + event loop + command/save handling
@@ -221,6 +283,11 @@ Run inside a Kitty-compatible terminal (at least 66 columns × 14 rows):
 ./build/dead_pixel path/to/photo.jpg
 ```
 
+Running `./build/dead_pixel` with no image shows the splash, then opens the
+editor with an image-path prompt in the key-controls box (`Tab` completes
+paths, `Enter` opens, `Esc` quits; invalid paths keep the prompt with an
+error).
+
 ## Roadmap
 
 - [x] Refactor flat adjustments into an ordered filter stack with an empty
@@ -228,7 +295,7 @@ Run inside a Kitty-compatible terminal (at least 66 columns × 14 rows):
 - [x] Vim-style keys: add (`a`), select (`j`/`k`), adjust (`h`/`l`),
       delete/yank (`d`/`y`), paste (`p`/`P`), reorder (`J`/`K`), undo/redo
 - [x] Side filter list + bottom keybind/picture-data bar
-- [x] Display `LomoLabs DeadPixel` and startup logo art
+- [x] Display `LomoLabs DeadPixel` and startup logo image
 - [x] Undo/redo via filter-stack snapshots
 - [x] Save-as path prompt / configurable output
 - [x] More filters (brightness, contrast, saturation, temperature, sepia,
@@ -240,5 +307,6 @@ Run inside a Kitty-compatible terminal (at least 66 columns × 14 rows):
 - [x] Tonal/color filters (exposure, gamma, hue, tint, highlights/shadows, curve presets)
 - [x] Blur variants and fun effects (light leak, bloom, duotone, split tone, cross-process, chroma ab., CRT, glitch, border)
 - [x] Nested filter menu categories + per-menu color themes
-- [ ] Save quality picker for JPEG/WebP and output directory prompt
-- [ ] Presets / recipes / CLI flags
+- [x] Save quality picker for JPEG/WebP and path prompt with tab completion
+- [x] Recipes (line-based filter-stack files) and CLI flags
+- [ ] Headless batch mode with recipes across multiple images

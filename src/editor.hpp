@@ -40,6 +40,7 @@ public:
     bool move_selected(int direction);
     bool toggle_selected();
     bool clear_stack();
+    void replace_stack(filters::FilterStack stack);
 
     bool begin_transform_session();
     void update_transform(const transforms::Transform& transform);

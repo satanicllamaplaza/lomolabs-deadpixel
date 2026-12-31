@@ -243,6 +243,7 @@ int filter_min(const Filter& filter);
 int filter_max(const Filter& filter);
 int filter_step(const Filter& filter);
 int filter_value(const Filter& filter);
+void set_filter_value(Filter& filter, int value);
 void adjust_filter(Filter& filter, int direction, int step = 5);
 
 } // namespace filters

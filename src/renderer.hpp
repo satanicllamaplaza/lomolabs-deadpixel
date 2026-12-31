@@ -25,9 +25,12 @@ public:
                    const filters::FilterStack& stack,
                    int max_width = 0, int max_height = 0) const;
 
+    // quality (1..100) applies to lossy JPEG/WebP output and is ignored for
+    // lossless formats.
     bool save_image(const std::string& path,
                     const transforms::Transform& transform,
-                    const filters::FilterStack& stack) const;
+                    const filters::FilterStack& stack,
+                    int quality = 85) const;
 
     static bool encode_png(const cv::Mat& image, std::vector<unsigned char>& out);
 

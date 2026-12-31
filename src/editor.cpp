@@ -168,6 +168,14 @@ bool Editor::clear_stack()
     return true;
 }
 
+void Editor::replace_stack(filters::FilterStack stack)
+{
+    checkpoint();
+    stack_ = std::move(stack);
+    selected_ = 0;
+    clamp_selection();
+}
+
 bool Editor::begin_transform_session()
 {
     if (transform_session_) {

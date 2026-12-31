@@ -312,6 +312,14 @@ int filter_value(const Filter& filter)
     return std::visit([](const auto& f) { return value_of(f); }, filter);
 }
 
+void set_filter_value(Filter& filter, int value)
+{
+    std::visit([value](auto& f) {
+        using T = std::decay_t<decltype(f)>;
+        value_of(f) = std::clamp(value, min_of<T>(), max_of<T>());
+    }, filter);
+}
+
 void adjust_filter(Filter& filter, int direction, int step)
 {
     std::visit([direction, step](auto& f) {

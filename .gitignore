@@ -5,6 +5,7 @@
 /references/
 /test_image.jpg
 *.png
+!/assets/dead_pixel_logo.png
 *.jpg
 *.jpeg
 *.o
