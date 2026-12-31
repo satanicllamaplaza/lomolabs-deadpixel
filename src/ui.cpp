@@ -12,6 +12,7 @@ constexpr int HOTKEY_HEIGHT = 9;
 constexpr int MIN_COLS = LEFT_WIDTH + 30;
 constexpr int MIN_ROWS = HOTKEY_HEIGHT + 5;
 constexpr int BAR_WIDTH = 10;
+constexpr int KEY_CTRL_R = 18;
 
 WINDOW* side_win = nullptr;
 WINDOW* preview_win = nullptr;
@@ -522,7 +523,7 @@ UiEvent ui_handle_key(int key, Editor& editor)
             }
             ui_set_status("Nothing to undo");
             return UiEvent::Redraw;
-        case 18: // Ctrl-r
+        case KEY_CTRL_R: // Ctrl-r
             if (editor.redo()) {
                 ui_set_status("Redo");
                 return UiEvent::Changed;

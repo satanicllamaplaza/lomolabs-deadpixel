@@ -8,11 +8,12 @@ namespace filters
 namespace
 {
 template <typename T>
-int value_of(const T& filter)
+auto& value_of(T& filter)
 {
-    if constexpr (std::is_same_v<T, Grayscale>) {
+    using Raw = std::remove_const_t<T>;
+    if constexpr (std::is_same_v<Raw, Grayscale>) {
         return filter.strength;
-    } else if constexpr (std::is_same_v<T, Noise>) {
+    } else if constexpr (std::is_same_v<Raw, Noise>) {
         return filter.amount;
     } else {
         return filter.percent;
@@ -20,16 +21,13 @@ int value_of(const T& filter)
 }
 
 template <typename T>
-int& value_ref(T& filter)
+constexpr int max_of()
 {
-    if constexpr (std::is_same_v<T, Grayscale>) {
-        return filter.strength;
-    } else if constexpr (std::is_same_v<T, Noise>) {
-        return filter.amount;
-    } else {
-        return filter.percent;
-    }
+    return (std::is_same_v<T, Grayscale> || std::is_same_v<T, Noise>) ? 100
+                                                                      : 200;
 }
+
+constexpr int STEP = 5;
 } // namespace
 
 const char* kind_name(FilterKind kind)
@@ -82,18 +80,13 @@ int filter_min(const Filter&)
 int filter_max(const Filter& filter)
 {
     return std::visit([](const auto& f) {
-        using T = std::decay_t<decltype(f)>;
-        if constexpr (std::is_same_v<T, Grayscale> || std::is_same_v<T, Noise>) {
-            return 100;
-        } else {
-            return 200;
-        }
+        return max_of<std::decay_t<decltype(f)>>();
     }, filter);
 }
 
 int filter_step(const Filter&)
 {
-    return 5;
+    return STEP;
 }
 
 int filter_value(const Filter& filter)
@@ -105,10 +98,8 @@ void adjust_filter(Filter& filter, int direction)
 {
     std::visit([direction](auto& f) {
         using T = std::decay_t<decltype(f)>;
-        const int maximum =
-            (std::is_same_v<T, Grayscale> || std::is_same_v<T, Noise>) ? 100 : 200;
-        int& value = value_ref(f);
-        value = std::clamp(value + direction * 5, 0, maximum);
+        int& value = value_of(f);
+        value = std::clamp(value + direction * STEP, 0, max_of<T>());
     }, filter);
 }
 
