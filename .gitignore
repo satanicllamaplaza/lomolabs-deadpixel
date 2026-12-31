@@ -1,0 +1,13 @@
+# Build output
+/build/
+
+# Local scratch / reference material
+/references/
+/test_image.jpg
+*.png
+*.jpg
+*.jpeg
+*.o
+*.out
+*.swp
+.DS_Store
