@@ -48,7 +48,7 @@ struct UiAction
 
 bool ui_init(UiLayout* layout, const std::string& theme_name);
 bool ui_resize(UiLayout* layout);
-void ui_show_splash();
+void ui_show_logo_preview();
 void ui_draw_panes(const Editor& editor, const PictureInfo& info);
 void ui_set_status(const std::string& status);
 void ui_set_default_quality(int quality);

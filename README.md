@@ -19,7 +19,7 @@ protocol. Part of the Lomo Labs family (with Film Roll).
 
 Needs Linux, a C++17 compiler, CMake 3.16+, OpenCV (`core`, `imgcodecs`,
 `imgproc`), ncursesw, and a **Kitty graphics protocol** terminal (Kitty,
-Ghostty, WezTerm, etc.) for the splash and image preview.
+Ghostty, WezTerm, etc.) for the logo and image preview.
 
 On Debian/Ubuntu:
 
@@ -92,12 +92,13 @@ Initial filters (each stacks independently, with a display bar and value):
 | glitch | 0–100% | 50% | deterministic horizontal band shifts |
 | border | 0–20% | 5% | cream frame around the image |
 
-On startup a splash screen shows the Dead Pixel logo image centered in the
-terminal with the `LomoLabs DeadPixel` brand and `press any key to continue`.
-The image is `deadPixel_logo_reference.png` resized to a compact 400×400 PNG
-at `assets/deadpixel_logo.png` and embedded into the binary at configure
-time; it is drawn with the Kitty graphics protocol like the preview. The brand
-also stays visible in the side-pane title.
+Startup opens directly into the editor. When no image is given, the Dead
+Pixel logo is shown centered in the preview pane while the image-path prompt
+is active. The logo is `deadPixel_logo_reference.png` resized to a compact
+400×400 PNG at `assets/deadpixel_logo.png` and embedded into the binary at
+configure time; it is drawn with the Kitty graphics protocol like the preview.
+Once an image is loaded, the preview shows the image normally. The brand also
+stays visible in the side-pane title.
 
 ### Controls (vim-style)
 
@@ -281,7 +282,7 @@ grayscale 80
 ```
 deadpixel/
   assets/
-    deadpixel_logo.png  embedded splash logo (400x400, resized/optimized)
+    deadpixel_logo.png  embedded no-image preview logo (400x400, resized/optimized)
   src/
     filter_stack.*   variant-based filter parameter structs, categories, descriptions, stack
     theme.*          built-in dark/light palettes + saved theme setting
@@ -289,7 +290,7 @@ deadpixel/
     transform.hpp    non-destructive crop/rotate/flip/straighten geometry
     editor.*         selection, yank register, transform, undo/redo snapshots
     renderer.*       immutable source image + transform + stack render
-    ui.*             ncurses panes, modals, splash, key handling, Kitty output
+    ui.*             ncurses panes, modals, logo preview, key handling, Kitty output
     main.*           wiring + event loop + command/save handling
   .github/workflows/  CI build check + tagged release workflow (tarball + .deb)
   CMakeLists.txt
@@ -348,13 +349,14 @@ Run inside a Kitty-compatible terminal (at least 68 columns × 16 rows):
 ./build/deadpixel path/to/photo.jpg
 ```
 
-Running `./build/deadpixel` with no image shows the splash, then opens the
-editor with an image-path prompt in the Details box (`Tab` completes paths,
-`Enter` opens, `Esc` quits; invalid paths keep the prompt with an error).
+Running `./build/deadpixel` with no image opens the editor layout
+immediately, showing the Dead Pixel logo in the preview box with an
+image-path prompt in the Details box (`Tab` completes paths, `Enter` opens,
+`Esc` quits; invalid paths keep the prompt with an error).
 
 ## Troubleshooting
 
-- **Splash or preview is blank:** your terminal does not support the Kitty
+- **Logo or preview is blank:** your terminal does not support the Kitty
   graphics protocol. Use Kitty, Ghostty, WezTerm, or another compatible
   terminal; plain ncurses terminals only show the text UI.
 - **"Terminal too small":** the editor needs at least 68 columns × 16 rows.

@@ -96,7 +96,7 @@ void print_usage(std::ostream& out)
 {
     out << "Usage: deadpixel [<image>] [options]\n"
            "\n"
-           "With no image, opens the splash then an image-path prompt.\n"
+           "With no image, opens the editor with an image-path prompt.\n"
            "\n"
            "Options:\n"
            "  --recipe <path>   load a filter recipe on startup\n"
@@ -405,8 +405,6 @@ int main(int argc, char** argv)
     }
     ui_set_default_quality(options.quality);
 
-    ui_show_splash();
-
     Editor editor;
     if (!cli_recipe.empty()) {
         editor.replace_stack(std::move(cli_recipe));
@@ -418,7 +416,7 @@ int main(int argc, char** argv)
         info.height = renderer.height();
     } else {
         ui_draw_panes(editor, info);
-        ui_show_preview({}, 0, 0);
+        ui_show_logo_preview();
         std::string open_error;
         while (true) {
             std::string path;

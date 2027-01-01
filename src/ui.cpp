@@ -885,6 +885,12 @@ bool ui_init(UiLayout* layout, const std::string& theme_name)
     modal_quality = default_quality;
     side_scroll = 0;
     status_text.clear();
+
+    // Flush ncurses's initial full-screen clear now, before any panes or
+    // preview images are drawn. Otherwise the first getch() on stdscr would
+    // trigger that clear and wipe the editor UI.
+    erase();
+    refresh();
     return true;
 }
 
@@ -896,62 +902,21 @@ bool ui_resize(UiLayout* layout)
     return configure_windows(rows, cols, layout);
 }
 
-void ui_show_splash()
+void ui_show_logo_preview()
 {
-    int rows = 0;
-    int cols = 0;
-    getmaxyx(stdscr, rows, cols);
-    erase();
-
-    const char* title = "LomoLabs DeadPixel";
-    const char* hint = "press any key to continue";
-
+    if (preview_inner_rows <= 0 || preview_inner_cols <= 0) {
+        ui_show_preview({}, 0, 0);
+        return;
+    }
     // The logo is square and terminal cells are roughly twice as tall as
     // wide, so use two columns per row of image height.
-    const int max_cols = std::max(1, std::min(cols - 2, 80));
-    const int max_rows = std::max(1, rows - 3);
-    int image_rows = std::max(1, std::min(max_rows, max_cols / 2));
-    int image_cols = image_rows * 2;
-    if (image_cols > max_cols) {
-        image_cols = max_cols;
-        image_rows = std::max(1, image_cols / 2);
-    }
-
-    const int content_rows = image_rows + 3;
-    const int top = std::max(0, (rows - content_rows) / 2);
-    const int left = std::max(0, (cols - image_cols) / 2);
-    const int title_row = top + image_rows + 1;
-    const int hint_row = title_row + 1;
-
-    attron(A_BOLD);
-    mvaddstr(title_row,
-             std::max(0, (cols - (int)std::strlen(title)) / 2), title);
-    attroff(A_BOLD);
-    if (hint_row < rows) {
-        mvaddstr(hint_row,
-                 std::max(0, (cols - (int)std::strlen(hint)) / 2), hint);
-    }
-
-    // Let ncurses place the cursor at the image origin, then emit the PNG
-    // directly via the Kitty graphics protocol without moving the cursor.
-    move(top, left);
-    refresh();
-
+    const int display_rows =
+        std::max(1, std::min(preview_inner_rows, preview_inner_cols / 2));
+    const int display_cols =
+        std::min(preview_inner_cols, display_rows * 2);
     const std::vector<unsigned char> png_bytes(
         logo_image::png, logo_image::png + logo_image::png_size);
-    const std::string b64 = base64_encode(png_bytes);
-    std::string out = "\033_Ga=d,d=A\033\\";
-    append_kitty_image(out, b64, image_cols, image_rows);
-    std::fwrite(out.data(), 1, out.size(), stdout);
-    std::fflush(stdout);
-
-    getch();
-
-    const char* clear = "\033_Ga=d,d=A\033\\";
-    std::fwrite(clear, 1, std::strlen(clear), stdout);
-    std::fflush(stdout);
-    erase();
-    refresh();
+    ui_show_preview(png_bytes, display_cols, display_rows);
 }
 
 void ui_draw_panes(const Editor& editor, const PictureInfo& info)
