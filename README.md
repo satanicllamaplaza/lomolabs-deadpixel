@@ -105,8 +105,8 @@ also stays visible in the side-pane title.
   - `p` cycles aspect presets (`Free`, `1:1`, `4:3`, `3:2`, `16:9`)
   - `[` / `]` straighten by 1° (range ±45°)
   - `r` rotate 90° clockwise, `f`/`F` flip horizontal/vertical
-  - `Enter` apply, `Esc` cancel; geometry is shown in the side pane footer
-    and is non-destructive (undo/redo covers it)
+  - `Enter` apply, `Esc` cancel; geometry is shown in the Details box and is
+    non-destructive (undo/redo covers it)
 - `r` — reset the filter stack and geometry (undoable)
 - `d` — delete selected filter and yank it into the register
 - `y` — yank selected filter
@@ -141,19 +141,35 @@ Press `:` to open the command line:
 - `:recipe save <path>` — write the current filter stack to a recipe file
   (`.recipe` is appended when no extension is given; existing files ask before
   overwriting)
+- `:theme <name>` — switch theme and remember it for future runs (`:theme`
+  with no name reports the current one)
 - `:q` / `:quit` — quit
 
 In command mode, `Tab` completes the path argument of `:open`, `:saveas`,
 `:recipe load`, and `:recipe save`.
 
 Modal menus tint the foreground of the active box (border + text) only, leaving
-backgrounds untouched so the UI stays light: filter picker = cyan (same color
-through both nested levels), save format/quality and save-path prompt =
-magenta, help = blue, crop mode = red, command prompt = green. Only one box is
-highlighted at a time: side-pane menus tint the filter list, while path/command
-prompts tint the key-controls box. The highlighted row uses a yellow
-background. The preview box border/title turns red in crop mode and while `X`
-shows the bypassed original.
+backgrounds untouched so the UI stays light: filter picker = theme accent
+(same color through both nested levels), save format/quality and save-path
+prompt = theme accent, help = theme accent, crop mode = red/alert, command
+prompt = green/accent. Only one box is highlighted at a time: side-pane menus
+tint the filter list, while path/command prompts tint the Details box. The
+highlighted row uses the theme's selected background. The preview box
+border/title turns red in crop mode and while `X` shows the bypassed original.
+
+### Themes
+
+Themes use xterm-256 palette colors. The default is **Gruvbox Dark**; also
+included: `terminal` (your own terminal palette), `gruvbox_dark`,
+`gruvbox_light`, `dracula`, `tokyo_night`, `tokyo_night_day`. Switch in-session
+with `:theme <name>` or at startup with `--theme <name>`; successful selections
+are saved automatically to `$XDG_CONFIG_HOME/dead_pixel/settings` (falling back
+to `~/.config/dead_pixel/settings`). On terminals without 256-color support,
+named themes fall back to the terminal palette.
+
+Filter rows show a slider track with a knob and value, e.g.
+`>+ 1 red gain    ━━━━━━●───── 105%`; the filled track uses the theme accent and
+the empty track is muted.
 
 ### Saving and the Save-as guide
 
@@ -190,11 +206,15 @@ through the current filter stack and write it in the chosen format.
 
 ### Layout
 
-- **side pane** — `LomoLabs DeadPixel` title + ordered filter stack (modal
-  menus replace it in distinct palette colors while active)
-- **main area** — live preview, aspect-ratio preserved and centered
-- **bottom bar** — filename, dimensions, selected filter, key bindings,
-  picker prompt, and status message
+Split into four boxes:
+
+- **filter list** (top-left) — `LomoLabs DeadPixel` title + ordered filter
+  stack with slider bars (modal menus replace it while active)
+- **Keys** (bottom-left, compact) — core key bindings; `?` opens full help
+- **preview** (top-right) — live image, aspect-ratio preserved and centered
+- **Details** (bottom-right) — image info, geometry summary, selected filter
+  name/value/range/default/description, status messages, mode hints, and
+  prompts (open/save/command/overwrite)
 
 ### Recipes
 
@@ -221,9 +241,11 @@ grayscale 80
 ### CLI flags
 
 ```sh
-./build/dead_pixel <image> [--recipe <path>] [--out <path>]
+./build/dead_pixel [<image>] [--recipe <path>] [--out <path>]
                             [--quality <1-100>] [--force]
+                            [--theme <name>]
 ./build/dead_pixel --list-filters
+./build/dead_pixel --list-themes
 ./build/dead_pixel --help
 ```
 
@@ -231,6 +253,8 @@ grayscale 80
 - `--out <path>` — headless mode: render image + recipe to `<path>` and exit
   without starting the TUI.
 - `--quality <1-100>` — default/headless JPEG/WebP quality (default 85).
+- `--theme <name>` — select and remember a theme.
+- `--list-themes` — print available theme ids, labels, and dark/light tags.
 - `--force` — allow `--out` to overwrite an existing file (without it,
   headless mode refuses to clobber an existing destination).
 - `--list-filters` — print filter categories and names.
@@ -243,7 +267,8 @@ deadpixel/
   assets/
     dead_pixel_logo.png  embedded splash logo (400x400, resized/optimized)
   src/
-    filter_stack.*   variant-based filter parameter structs, categories, stack
+    filter_stack.*   variant-based filter parameter structs, categories, descriptions, stack
+    theme.*          built-in dark/light palettes + saved theme setting
     recipe.*         line-based filter-stack recipe serialize/parse/files
     transform.hpp    non-destructive crop/rotate/flip/straighten geometry
     editor.*         selection, yank register, transform, undo/redo snapshots
@@ -279,16 +304,15 @@ cmake --build build
 
 ## Run
 
-Run inside a Kitty-compatible terminal (at least 66 columns × 14 rows):
+Run inside a Kitty-compatible terminal (at least 68 columns × 16 rows):
 
 ```sh
 ./build/dead_pixel path/to/photo.jpg
 ```
 
 Running `./build/dead_pixel` with no image shows the splash, then opens the
-editor with an image-path prompt in the key-controls box (`Tab` completes
-paths, `Enter` opens, `Esc` quits; invalid paths keep the prompt with an
-error).
+editor with an image-path prompt in the Details box (`Tab` completes paths,
+`Enter` opens, `Esc` quits; invalid paths keep the prompt with an error).
 
 ## Roadmap
 
@@ -311,4 +335,10 @@ error).
 - [x] Nested filter menu categories + per-menu color themes
 - [x] Save quality picker for JPEG/WebP and path prompt with tab completion
 - [x] Recipes (line-based filter-stack files) and CLI flags
+- [x] Themes (Gruvbox dark/light default, Dracula, Tokyo Night dark/light,
+      terminal) with persisted selection
+- [x] Four-box layout (filter list + Keys, preview + Details with filter
+      descriptions)
+- [x] Slider-bar filter rows with track, knob, and value
 - [ ] Headless batch mode with recipes across multiple images
+- [ ] Optional Nerd Font icon toggle with plain-text fallback

@@ -288,6 +288,79 @@ const char* filter_name(const Filter& filter)
     return kind_name(kind_of(filter));
 }
 
+const char* filter_description(const Filter& filter)
+{
+    switch (kind_of(filter)) {
+        case FilterKind::RedGain:
+            return "Scales the red channel; 100% leaves it unchanged.";
+        case FilterKind::GreenGain:
+            return "Scales the green channel; 100% leaves it unchanged.";
+        case FilterKind::BlueGain:
+            return "Scales the blue channel; 100% leaves it unchanged.";
+        case FilterKind::Brightness:
+            return "Adds or subtracts light evenly across the image.";
+        case FilterKind::Contrast:
+            return "Stretches tones around mid-gray; 100% is unchanged.";
+        case FilterKind::Saturation:
+            return "Boosts or mutes color intensity (0% is grayscale).";
+        case FilterKind::Temperature:
+            return "Cool blue (negative) to warm amber (positive).";
+        case FilterKind::Hue:
+            return "Rotates hues around the color wheel.";
+        case FilterKind::Tint:
+            return "Shifts green (positive) vs magenta (negative).";
+        case FilterKind::Exposure:
+            return "Adjusts exposure in stops, from -2 to +2 EV.";
+        case FilterKind::Gamma:
+            return "Brightens or darkens midtones with a gamma curve.";
+        case FilterKind::Highlights:
+            return "Lifts (positive) or recovers (negative) highlights.";
+        case FilterKind::Shadows:
+            return "Lifts (positive) or deepens (negative) shadows.";
+        case FilterKind::SCurve:
+            return "Smooth S-curve for richer contrast.";
+        case FilterKind::Fade:
+            return "Lifts blacks and softens highlights for a faded look.";
+        case FilterKind::Grayscale:
+            return "Blends toward Rec.601 luminance (100% is B&W).";
+        case FilterKind::Sepia:
+            return "Blends toward a warm vintage sepia tone.";
+        case FilterKind::Duotone:
+            return "Maps luminance to a purple-to-cream gradient.";
+        case FilterKind::SplitTone:
+            return "Cools shadows while warming highlights.";
+        case FilterKind::CrossProcess:
+            return "Cross-processed curves: teal shadows, warm highlights.";
+        case FilterKind::Noise:
+            return "Adds deterministic monochrome film grain.";
+        case FilterKind::Blur:
+            return "Gaussian blur; higher values soften more.";
+        case FilterKind::BoxBlur:
+            return "Uniform box blur for a soft, blocky smear.";
+        case FilterKind::MotionBlur:
+            return "Horizontal directional blur.";
+        case FilterKind::RadialBlur:
+            return "Zoom blur radiating from the center.";
+        case FilterKind::Sharpen:
+            return "Unsharp-mask sharpening for local detail.";
+        case FilterKind::Vignette:
+            return "Darkens corners with a radial falloff.";
+        case FilterKind::LightLeak:
+            return "Warm orange leak screened in from the top right.";
+        case FilterKind::Bloom:
+            return "Glow softened from bright highlights.";
+        case FilterKind::ChromaticAberration:
+            return "Shifts red and blue channels radially.";
+        case FilterKind::Crt:
+            return "Scanlines and a soft vignette for a CRT look.";
+        case FilterKind::Glitch:
+            return "Deterministic horizontal band glitches.";
+        case FilterKind::Border:
+            return "Adds a cream frame around the image.";
+    }
+    return "";
+}
+
 int filter_min(const Filter& filter)
 {
     return std::visit([](const auto& f) {
@@ -310,6 +383,11 @@ int filter_step(const Filter&)
 int filter_value(const Filter& filter)
 {
     return std::visit([](const auto& f) { return value_of(f); }, filter);
+}
+
+int filter_default(const Filter& filter)
+{
+    return filter_value(make_filter(kind_of(filter)));
 }
 
 void set_filter_value(Filter& filter, int value)

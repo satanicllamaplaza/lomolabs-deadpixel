@@ -14,6 +14,7 @@
 #include "editor.hpp"
 #include "recipe.hpp"
 #include "renderer.hpp"
+#include "theme.hpp"
 #include "ui.hpp"
 
 namespace
@@ -28,10 +29,12 @@ struct CliOptions
     std::string image;
     std::string recipe_path;
     std::string out_path;
+    std::string theme_name;
     int quality = 85;
     bool force = false;
     bool help = false;
     bool list_filters = false;
+    bool list_themes = false;
 };
 
 bool file_exists(const std::string& path)
@@ -68,6 +71,8 @@ void print_usage(std::ostream& out)
            "  --recipe <path>   load a filter recipe on startup\n"
            "  --out <path>      headless: render image + recipe to <path> and exit\n"
            "  --quality <1-100> lossy save quality for JPEG/WebP (default 85)\n"
+           "  --theme <name>    select a theme (saved for future runs)\n"
+           "  --list-themes     print available themes\n"
            "  --force           allow --out to overwrite an existing file\n"
            "  --list-filters    print filter categories and names\n"
            "  --help            show this help\n";
@@ -104,6 +109,12 @@ bool parse_cli(int argc, char** argv, CliOptions& options,
             options.force = true;
         } else if (arg == "--list-filters") {
             options.list_filters = true;
+        } else if (arg == "--list-themes") {
+            options.list_themes = true;
+        } else if (arg == "--theme") {
+            if (!require_value(arg, options.theme_name)) {
+                return false;
+            }
         } else if (arg == "--recipe") {
             if (!require_value(arg, options.recipe_path)) {
                 return false;
@@ -275,6 +286,28 @@ int main(int argc, char** argv)
         print_filters(std::cout);
         return 0;
     }
+    if (options.list_themes) {
+        for (int i = 0; i < theme::count(); ++i) {
+            const theme::Theme& t = theme::at(i);
+            const char* kind =
+                std::string(t.id) == "terminal"
+                    ? "follows terminal"
+                    : (t.light ? "light" : "dark");
+            std::cout << t.id << "  (" << t.label << ", " << kind << ')'
+                      << (i == theme::default_index() ? "  [default]" : "")
+                      << '\n';
+        }
+        return 0;
+    }
+    const theme::Theme* cli_theme = nullptr;
+    if (!options.theme_name.empty()) {
+        cli_theme = theme::find(options.theme_name);
+        if (cli_theme == nullptr) {
+            std::cerr << "Unknown theme: " << options.theme_name
+                      << " (use --list-themes)\n";
+            return 1;
+        }
+    }
 
     filters::FilterStack cli_recipe;
     if (!options.recipe_path.empty()) {
@@ -319,9 +352,18 @@ int main(int argc, char** argv)
     }
 
     UiLayout layout;
-    if (!ui_init(&layout)) {
-        std::cerr << "Terminal too small (need at least 66 columns and 14 rows)\n";
+    std::string theme_name = cli_theme != nullptr ? cli_theme->id
+                                                  : theme::load_saved_theme();
+    const theme::Theme* active_theme = theme::find(theme_name);
+    if (active_theme == nullptr) {
+        active_theme = &theme::at(theme::default_index());
+    }
+    if (!ui_init(&layout, active_theme->id)) {
+        std::cerr << "Terminal too small (need at least 68 columns and 16 rows)\n";
         return 1;
+    }
+    if (cli_theme != nullptr) {
+        theme::save_theme(cli_theme->id);
     }
     ui_set_default_quality(options.quality);
 
@@ -410,7 +452,7 @@ int main(int argc, char** argv)
                 refresh_preview();
             } else {
                 ui_set_status(
-                    "Terminal too small (need at least 66 columns and 14 rows)");
+                    "Terminal too small (need at least 68 columns and 16 rows)");
                 draw_panels();
             }
             continue;
@@ -558,6 +600,29 @@ int main(int argc, char** argv)
                                   normalized + " (check folder permissions)");
                 }
                 draw_panels();
+                continue;
+            }
+            if (name == "theme") {
+                if (args.empty()) {
+                    ui_set_status("Theme: " + ui_current_theme() +
+                                  " (use :theme <name>)");
+                    draw_panels();
+                    continue;
+                }
+                std::string theme_error;
+                if (!ui_set_theme(args, theme_error)) {
+                    ui_set_status(theme_error + " (see --list-themes)");
+                    draw_panels();
+                    continue;
+                }
+                const std::string id = ui_current_theme();
+                const theme::Theme* found = theme::find(id);
+                theme::save_theme(id);
+                ui_set_status("Theme: " +
+                              std::string(found != nullptr ? found->label
+                                                           : id.c_str()));
+                draw_panels();
+                refresh_preview();
                 continue;
             }
             if (name == "recipe") {

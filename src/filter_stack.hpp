@@ -239,10 +239,12 @@ const char* kind_name(FilterKind kind);
 Filter make_filter(FilterKind kind);
 
 const char* filter_name(const Filter& filter);
+const char* filter_description(const Filter& filter);
 int filter_min(const Filter& filter);
 int filter_max(const Filter& filter);
 int filter_step(const Filter& filter);
 int filter_value(const Filter& filter);
+int filter_default(const Filter& filter);
 void set_filter_value(Filter& filter, int value);
 void adjust_filter(Filter& filter, int direction, int step = 5);
 

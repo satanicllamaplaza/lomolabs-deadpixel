@@ -46,12 +46,14 @@ struct UiAction
         : event(e), extension(std::move(ext)), quality(q) {}
 };
 
-bool ui_init(UiLayout* layout);
+bool ui_init(UiLayout* layout, const std::string& theme_name);
 bool ui_resize(UiLayout* layout);
 void ui_show_splash();
 void ui_draw_panes(const Editor& editor, const PictureInfo& info);
 void ui_set_status(const std::string& status);
 void ui_set_default_quality(int quality);
+bool ui_set_theme(const std::string& name, std::string& error);
+std::string ui_current_theme();
 void ui_show_preview(const std::vector<unsigned char>& png_bytes,
                      int display_cols, int display_rows);
 int ui_read_key();

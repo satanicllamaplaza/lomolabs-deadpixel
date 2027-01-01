@@ -11,14 +11,17 @@
 #include <ncurses.h>
 
 #include "logo_image.hpp"
+#include "theme.hpp"
 
 namespace
 {
-constexpr int LEFT_WIDTH = 36;
-constexpr int HOTKEY_HEIGHT = 9;
+constexpr int LEFT_WIDTH = 38;
+constexpr int KEYS_HEIGHT = 7;
+constexpr int DETAILS_HEIGHT = 9;
 constexpr int MIN_COLS = LEFT_WIDTH + 30;
-constexpr int MIN_ROWS = HOTKEY_HEIGHT + 5;
+constexpr int MIN_ROWS = 16;
 constexpr int BAR_WIDTH = 8;
+constexpr int SLIDER_TRACK = 11; // 11 track cells + 1 knob = 12 columns
 constexpr int KEY_CTRL_R = 18;
 
 const char* const HELP_LINES[] = {
@@ -45,18 +48,22 @@ const char* const HELP_LINES[] = {
     ":save [fmt] [q]    :saveas <path>",
     ":open <path>       :reset",
     ":recipe load/save <path>",
-    ":q",
+    ":theme <name>      :q",
 };
 
 enum PalettePair
 {
-    PAIR_BLUE = 1,
-    PAIR_WHITE,
-    PAIR_RED,
-    PAIR_CYAN,
-    PAIR_MAGENTA,
-    PAIR_GREEN,
-    PAIR_SELECTED, // highlighted item: black text on yellow background
+    PAIR_BASE = 1,
+    PAIR_MUTED,
+    PAIR_FILTER,
+    PAIR_SAVE,
+    PAIR_HELP,
+    PAIR_CROP,
+    PAIR_COMMAND,
+    PAIR_ALERT,
+    PAIR_SELECTED, // highlighted item: theme selected_fg on selected_bg
+    PAIR_BAR_FILLED,
+    PAIR_BAR_EMPTY,
 };
 
 struct SaveFormat
@@ -90,10 +97,12 @@ constexpr const char* CROP_ASPECT_NAMES[] = {
 };
 
 bool colors_enabled = false;
+int active_theme_index = theme::default_index();
 
 WINDOW* side_win = nullptr;
+WINDOW* keys_win = nullptr;
 WINDOW* preview_win = nullptr;
-WINDOW* hotkey_win = nullptr;
+WINDOW* details_win = nullptr;
 
 int preview_inner_row = 1;
 int preview_inner_col = LEFT_WIDTH + 1;
@@ -204,14 +213,14 @@ int modal_item_count()
 int modal_fg_pair_id()
 {
     switch (modal_mode) {
-        case ModalMode::AddFilter: return PAIR_CYAN;
+        case ModalMode::AddFilter: return PAIR_FILTER;
         case ModalMode::SaveFormat:
-        case ModalMode::SaveQuality: return PAIR_MAGENTA;
-        case ModalMode::Help: return PAIR_BLUE;
-        case ModalMode::Crop: return PAIR_RED;
+        case ModalMode::SaveQuality: return PAIR_SAVE;
+        case ModalMode::Help: return PAIR_HELP;
+        case ModalMode::Crop: return PAIR_CROP;
         case ModalMode::None: break;
     }
-    return PAIR_WHITE;
+    return PAIR_BASE;
 }
 
 int modal_text_attr()
@@ -356,25 +365,85 @@ std::string format_label_from_extension(const std::string& extension)
     return extension;
 }
 
-std::string filter_line(int index, const filters::FilterEntry& entry,
-                        bool selected)
+std::string slider_bar(int value, int minimum, int maximum)
+{
+    const double fraction = maximum > minimum
+        ? (double)(value - minimum) / (maximum - minimum)
+        : 0.0;
+    const int pos = std::clamp(
+        (int)std::lround(fraction * SLIDER_TRACK), 0, SLIDER_TRACK);
+    std::string bar;
+    for (int i = 0; i < pos; ++i) {
+        bar += "━";
+    }
+    bar += "●";
+    for (int i = pos; i < SLIDER_TRACK; ++i) {
+        bar += "─";
+    }
+    return bar;
+}
+
+void draw_filter_entry(int row, int index,
+                       const filters::FilterEntry& entry, bool selected,
+                       int inner)
 {
     const filters::Filter& filter = entry.filter;
     const int value = filters::filter_value(filter);
     const int minimum = filters::filter_min(filter);
     const int maximum = filters::filter_max(filter);
-    const int filled = maximum > minimum
-        ? (int)((double)(value - minimum) / (maximum - minimum) * BAR_WIDTH +
-                0.5)
-        : 0;
-    std::string bar((size_t)std::clamp(filled, 0, BAR_WIDTH), '#');
-    bar.append((size_t)std::max(0, BAR_WIDTH - (int)bar.size()), '-');
+    const double fraction = maximum > minimum
+        ? (double)(value - minimum) / (maximum - minimum)
+        : 0.0;
+    const int pos = std::clamp(
+        (int)std::lround(fraction * SLIDER_TRACK), 0, SLIDER_TRACK);
 
-    char line[96];
-    std::snprintf(line, sizeof(line), "%c%c%2d %-11s [%s] %3d%%",
+    char prefix[96];
+    std::snprintf(prefix, sizeof(prefix), "%c%c%2d %-11s ",
                   selected ? '>' : ' ', entry.enabled ? '+' : 'x',
-                  index + 1, filters::filter_name(filter), bar.c_str(), value);
-    return line;
+                  index + 1, filters::filter_name(filter));
+    std::string filled;
+    for (int i = 0; i < pos; ++i) {
+        filled += "━";
+    }
+    std::string empty;
+    for (int i = pos; i < SLIDER_TRACK; ++i) {
+        empty += "─";
+    }
+    char suffix[32];
+    std::snprintf(suffix, sizeof(suffix), " %3d%%", value);
+
+    const int cols = (int)std::strlen(prefix) + SLIDER_TRACK + 1 +
+                     (int)std::strlen(suffix);
+    if (selected) {
+        const int attr = selected_row_attr();
+        wattron(side_win, attr);
+        wmove(side_win, row, 1);
+        waddstr(side_win, prefix);
+        waddstr(side_win, filled.c_str());
+        waddstr(side_win, "●");
+        waddstr(side_win, empty.c_str());
+        waddstr(side_win, suffix);
+        for (int i = cols; i < inner; ++i) {
+            waddch(side_win, ' ');
+        }
+        wattroff(side_win, attr);
+        return;
+    }
+
+    wmove(side_win, row, 1);
+    waddstr(side_win, prefix);
+    const int fill_attr =
+        colors_enabled ? COLOR_PAIR(PAIR_BAR_FILLED) : A_BOLD;
+    wattron(side_win, fill_attr);
+    waddstr(side_win, filled.c_str());
+    waddstr(side_win, "●");
+    wattroff(side_win, fill_attr);
+    const int empty_attr =
+        colors_enabled ? COLOR_PAIR(PAIR_BAR_EMPTY) : A_DIM;
+    wattron(side_win, empty_attr);
+    waddstr(side_win, empty.c_str());
+    wattroff(side_win, empty_attr);
+    waddstr(side_win, suffix);
 }
 
 void draw_side_pane(const Editor& editor)
@@ -399,7 +468,7 @@ void draw_side_pane(const Editor& editor)
 
     const int inner = getmaxx(side_win) - 2;
     const int modal_visible = std::max(1, getmaxy(side_win) - 3);
-    const int visible = std::max(1, getmaxy(side_win) - 4);
+    const int visible = std::max(1, getmaxy(side_win) - 3);
 
     if (modal_mode == ModalMode::Crop) {
         const transforms::Transform& t = editor.transform();
@@ -419,30 +488,23 @@ void draw_side_pane(const Editor& editor)
         std::snprintf(line, sizeof(line), " Flip H: %-3s  Flip V: %-3s",
                       t.flip_h ? "on" : "off", t.flip_v ? "on" : "off");
         draw_line(side_win, 4, line);
-        draw_line(side_win, 6, " h/j/k/l   move crop");
-        draw_line(side_win, 7, " H/L       width -/+");
-        draw_line(side_win, 8, " K/J       height -/+");
-        draw_line(side_win, 9, " p         cycle aspect");
-        draw_line(side_win, 10, " [ / ]     straighten -/+");
-        draw_line(side_win, 11, " r rotate  f/F flip H/V");
-        draw_line(side_win, 12, " Enter apply   Esc cancel");
+        draw_line(side_win, 5, " h/j/k/l move  H/L/K/J size");
+        draw_line(side_win, 6, " p aspect  [ ] straighten");
+        draw_line(side_win, 7, " r rot  f/F flip  Enter/Esc");
         wattroff(side_win, theme_attr);
     } else if (modal_mode == ModalMode::SaveQuality) {
         wattron(side_win, theme_attr);
         draw_line(side_win, 1, " Save quality (" +
                                   format_label_from_extension(modal_extension) +
                                   ")");
-        const int filled =
-            (int)((modal_quality - 1) / 99.0 * BAR_WIDTH + 0.5);
-        std::string bar((size_t)std::clamp(filled, 0, BAR_WIDTH), '#');
-        bar.append((size_t)std::max(0, BAR_WIDTH - (int)bar.size()), '-');
         char line[96];
-        std::snprintf(line, sizeof(line), " [%s] %3d%%", bar.c_str(),
+        std::snprintf(line, sizeof(line), " %s %3d%%",
+                      slider_bar(modal_quality, 1, 100).c_str(),
                       modal_quality);
         draw_line(side_win, 3, line);
         draw_line(side_win, 5, " h/l       -5 / +5");
         draw_line(side_win, 6, " H/L       -1 / +1");
-        draw_line(side_win, 8, " Enter save   Esc cancel");
+        draw_line(side_win, 7, " Enter save   Esc cancel");
         wattroff(side_win, theme_attr);
     } else if (modal) {
         const int count = modal_item_count();
@@ -534,95 +596,103 @@ void draw_side_pane(const Editor& editor)
                 break;
             }
             const bool selected = index == editor.selected();
-            std::string text =
-                filter_line(index, stack[(size_t)index], selected);
-            if ((int)text.size() < inner) {
-                text.append((size_t)(inner - (int)text.size()), ' ');
-            }
-            if (selected) {
-                wattron(side_win, selected_attr);
-            }
-            mvwaddnstr(side_win, 2 + row, 1, text.c_str(), inner);
-            if (selected) {
-                wattroff(side_win, selected_attr);
-            }
+            draw_filter_entry(2 + row, index, stack[(size_t)index], selected,
+                              inner);
         }
-    }
-
-    if (!modal) {
-        draw_line(side_win, getmaxy(side_win) - 2,
-                  transform_summary(editor.transform()));
     }
 
     wrefresh(side_win);
 }
 
-void draw_bottom_bar(const Editor& editor, const PictureInfo& info)
+void draw_keys_box()
 {
-    if (hotkey_win == nullptr) {
+    if (keys_win == nullptr) {
+        return;
+    }
+    werase(keys_win);
+    box(keys_win, 0, 0);
+    mvwprintw(keys_win, 0, 2, " Keys ");
+    draw_line(keys_win, 1, " j/k select  h/l adjust  H/L fine");
+    draw_line(keys_win, 2, " a add  d delete  y yank  p/P paste");
+    draw_line(keys_win, 3, " J/K move  x toggle  u/C-r undo/redo");
+    draw_line(keys_win, 4, " s/S save  c crop  X bypass  r reset");
+    draw_line(keys_win, 5, " : command  ? help  q quit");
+    wrefresh(keys_win);
+}
+
+void draw_details_box(const Editor& editor, const PictureInfo& info)
+{
+    if (details_win == nullptr) {
         return;
     }
 
     preview_bypassed_display = editor.bypass_preview();
-    werase(hotkey_win);
-    const bool modal = modal_mode != ModalMode::None;
-    box(hotkey_win, 0, 0);
-    if (editor.bypass_preview()) {
-        mvwprintw(hotkey_win, 0, 2, " Controls [ORIGINAL] ");
-    } else {
-        mvwprintw(hotkey_win, 0, 2, " Controls ");
-    }
+    werase(details_win);
+    box(details_win, 0, 0);
+    mvwprintw(details_win, 0, 2, " Details ");
 
-    draw_line(hotkey_win, 1,
-              "File: " + info.filename + "  " + std::to_string(info.width) +
-                  "x" + std::to_string(info.height));
+    if (info.filename.empty()) {
+        draw_line(details_win, 1, "Image: (none)");
+    } else {
+        draw_line(details_win, 1,
+                  "Image: " + info.filename + "  " +
+                      std::to_string(info.width) + "x" +
+                      std::to_string(info.height));
+    }
+    draw_line(details_win, 2, transform_summary(editor.transform()));
 
     if (const filters::Filter* selected = editor.selected_filter()) {
-        char line[128];
-        std::snprintf(line, sizeof(line), "Selected %d/%d: %s %d%%%s",
+        char line[192];
+        std::snprintf(line, sizeof(line), "Filter %d/%d: %s %d%%%s",
                       editor.selected() + 1, editor.size(),
                       filters::filter_name(*selected),
                       filters::filter_value(*selected),
                       editor.selected_enabled() ? "" : " [off]");
-        draw_line(hotkey_win, 2, line);
+        draw_line(details_win, 3, line);
+        draw_line(details_win, 4, filters::filter_description(*selected));
+        std::snprintf(line, sizeof(line), "Range %d..%d, default %d",
+                      filters::filter_min(*selected),
+                      filters::filter_max(*selected),
+                      filters::filter_default(*selected));
+        draw_line(details_win, 5, line);
+    } else if (editor.empty()) {
+        draw_line(details_win, 3, "No filter selected");
+        draw_line(details_win, 4, "Press a to add a filter.");
+        draw_line(details_win, 5, "Filters stack in order, top to bottom.");
     } else {
-        draw_line(hotkey_win, 2, "Selected: (none)");
+        draw_line(details_win, 3, "No filter selected");
+        draw_line(details_win, 4, "Use j/k to choose a filter.");
+        draw_line(details_win, 5, "");
     }
 
-    draw_line(hotkey_win, 3,
-              "j/k select  h/l adjust  H/L fine  a add  d delete  y yank  x toggle");
-    draw_line(hotkey_win, 4,
-              "p/P paste  J/K move  u/C-r undo/redo  s/S save  c crop  X bypass  : cmd  ? help");
+    if (!status_text.empty()) {
+        draw_line(details_win, 6, status_text);
+    }
 
-    if (modal) {
-        if (modal_mode == ModalMode::Help && !status_text.empty()) {
-            draw_line(hotkey_win, 5, status_text);
-        }
+    if (modal_mode != ModalMode::None) {
         if (modal_mode == ModalMode::AddFilter) {
-            draw_line(hotkey_win, 6,
+            draw_line(details_win, 7,
                       modal_add_in_list
-                          ? "Add filter: j/k choose  Enter add  h/Esc back"
-                          : "Add filter: j/k category  Enter/l open  Esc cancel");
+                          ? "Add: j/k choose  Enter add  h/Esc back"
+                          : "Add: j/k category  Enter/l open  Esc cancel");
         } else if (modal_mode == ModalMode::SaveFormat) {
-            draw_line(hotkey_win, 6,
+            draw_line(details_win, 7,
                       modal_save_as
-                          ? "Save as: j/k choose format  Enter choose  Esc cancel"
-                          : "Save: j/k choose format  Enter save  Esc cancel");
+                          ? "Save as: j/k format  Enter  Esc cancel"
+                          : "Save: j/k format  Enter  Esc cancel");
         } else if (modal_mode == ModalMode::SaveQuality) {
-            draw_line(hotkey_win, 6,
-                      "Quality: h/l -5/+5  H/L -1/+1  Enter confirm  Esc cancel");
+            draw_line(details_win, 7,
+                      "Quality: h/l -5/+5  H/L -1/+1  Enter/Esc");
         } else if (modal_mode == ModalMode::Crop) {
-            draw_line(hotkey_win, 6,
-                      "Crop: h/j/k/l move  H/L/K/J size  p aspect  r rot  f/F flip  [ ] str  Enter/Esc");
+            draw_line(details_win, 7,
+                      "Crop: h/j/k/l move  H/L/K/J size  p aspect  Enter/Esc");
         } else {
-            draw_line(hotkey_win, 6,
-                      "Help: j/k scroll  Esc close");
+            draw_line(details_win, 7,
+                      "Help: j/k scroll  : command  Esc close");
         }
-    } else if (!status_text.empty()) {
-        draw_line(hotkey_win, 6, status_text);
     }
 
-    wrefresh(hotkey_win);
+    wrefresh(details_win);
 }
 
 void destroy_windows()
@@ -631,13 +701,73 @@ void destroy_windows()
         delwin(side_win);
         side_win = nullptr;
     }
+    if (keys_win != nullptr) {
+        delwin(keys_win);
+        keys_win = nullptr;
+    }
     if (preview_win != nullptr) {
         delwin(preview_win);
         preview_win = nullptr;
     }
-    if (hotkey_win != nullptr) {
-        delwin(hotkey_win);
-        hotkey_win = nullptr;
+    if (details_win != nullptr) {
+        delwin(details_win);
+        details_win = nullptr;
+    }
+}
+
+bool default_colors_available = false;
+
+void init_theme_pairs()
+{
+    if (!colors_enabled) {
+        return;
+    }
+    const theme::Theme& chosen = theme::at(active_theme_index);
+    const bool terminal_or_256 =
+        std::strcmp(chosen.id, "terminal") == 0 || COLORS >= 256;
+    const theme::Theme& t =
+        terminal_or_256 ? chosen : theme::at(0);
+    auto resolve = [](int color, int fallback) -> short {
+        if (color < 0) {
+            return default_colors_available ? (short)-1 : (short)fallback;
+        }
+        if (color >= COLORS) {
+            return (short)fallback;
+        }
+        return (short)color;
+    };
+    const short bg = resolve(t.bg, COLOR_BLACK);
+    const short fg = resolve(t.fg, COLOR_WHITE);
+    init_pair(PAIR_BASE, fg, bg);
+    init_pair(PAIR_MUTED, resolve(t.muted, fg), bg);
+    init_pair(PAIR_FILTER, resolve(t.accent_filter, COLOR_CYAN), bg);
+    init_pair(PAIR_SAVE, resolve(t.accent_save, COLOR_MAGENTA), bg);
+    init_pair(PAIR_HELP, resolve(t.accent_help, COLOR_BLUE), bg);
+    init_pair(PAIR_CROP, resolve(t.accent_crop, COLOR_RED), bg);
+    init_pair(PAIR_COMMAND, resolve(t.accent_command, COLOR_GREEN), bg);
+    init_pair(PAIR_ALERT, resolve(t.alert, COLOR_RED), bg);
+    init_pair(PAIR_BAR_FILLED, resolve(t.bar_filled, COLOR_CYAN), bg);
+    init_pair(PAIR_BAR_EMPTY, resolve(t.bar_empty, fg), bg);
+    init_pair(PAIR_SELECTED, resolve(t.selected_fg, COLOR_BLACK),
+              resolve(t.selected_bg, COLOR_YELLOW));
+}
+
+void apply_window_backgrounds()
+{
+    const chtype blank =
+        ' ' | (colors_enabled ? COLOR_PAIR(PAIR_BASE) : A_NORMAL);
+    bkgd(blank);
+    if (side_win != nullptr) {
+        wbkgd(side_win, blank);
+    }
+    if (keys_win != nullptr) {
+        wbkgd(keys_win, blank);
+    }
+    if (preview_win != nullptr) {
+        wbkgd(preview_win, blank);
+    }
+    if (details_win != nullptr) {
+        wbkgd(details_win, blank);
     }
 }
 
@@ -647,17 +777,20 @@ bool configure_windows(int rows, int cols, UiLayout* layout)
         return false;
     }
     destroy_windows();
-    side_win = newwin(rows, LEFT_WIDTH, 0, 0);
+    const int filter_height = rows - KEYS_HEIGHT;
+    side_win = newwin(filter_height, LEFT_WIDTH, 0, 0);
+    keys_win = newwin(KEYS_HEIGHT, LEFT_WIDTH, filter_height, 0);
     const int right_width = cols - LEFT_WIDTH;
-    const int preview_height = rows - HOTKEY_HEIGHT;
+    const int preview_height = rows - DETAILS_HEIGHT;
     preview_win = newwin(preview_height, right_width, 0, LEFT_WIDTH);
-    hotkey_win =
-        newwin(HOTKEY_HEIGHT, right_width, preview_height, LEFT_WIDTH);
-    if (side_win == nullptr || preview_win == nullptr ||
-        hotkey_win == nullptr) {
+    details_win =
+        newwin(DETAILS_HEIGHT, right_width, preview_height, LEFT_WIDTH);
+    if (side_win == nullptr || keys_win == nullptr ||
+        preview_win == nullptr || details_win == nullptr) {
         destroy_windows();
         return false;
     }
+    apply_window_backgrounds();
     preview_inner_rows = preview_height - 2;
     preview_inner_cols = right_width - 2;
     preview_inner_row = 1;
@@ -670,7 +803,7 @@ bool configure_windows(int rows, int cols, UiLayout* layout)
 }
 } // namespace
 
-bool ui_init(UiLayout* layout)
+bool ui_init(UiLayout* layout, const std::string& theme_name)
 {
     std::setlocale(LC_ALL, "");
     initscr();
@@ -679,18 +812,21 @@ bool ui_init(UiLayout* layout)
     curs_set(0);
     keypad(stdscr, TRUE);
 
+    active_theme_index = theme::default_index();
+    if (const theme::Theme* found = theme::find(theme_name)) {
+        for (int i = 0; i < theme::count(); ++i) {
+            if (&theme::at(i) == found) {
+                active_theme_index = i;
+                break;
+            }
+        }
+    }
+
     colors_enabled = has_colors();
     if (colors_enabled) {
         start_color();
-        const bool default_bg = (use_default_colors() == OK);
-        const short bg = default_bg ? -1 : COLOR_BLACK;
-        init_pair(PAIR_BLUE, COLOR_BLUE, bg);
-        init_pair(PAIR_WHITE, COLOR_WHITE, bg);
-        init_pair(PAIR_RED, COLOR_RED, bg);
-        init_pair(PAIR_CYAN, COLOR_CYAN, bg);
-        init_pair(PAIR_MAGENTA, COLOR_MAGENTA, bg);
-        init_pair(PAIR_GREEN, COLOR_GREEN, bg);
-        init_pair(PAIR_SELECTED, COLOR_BLACK, COLOR_YELLOW);
+        default_colors_available = (use_default_colors() == OK);
+        init_theme_pairs();
     }
 
     int rows = 0;
@@ -784,7 +920,8 @@ void ui_show_splash()
 void ui_draw_panes(const Editor& editor, const PictureInfo& info)
 {
     draw_side_pane(editor);
-    draw_bottom_bar(editor, info);
+    draw_keys_box();
+    draw_details_box(editor, info);
 }
 
 void ui_set_status(const std::string& status)
@@ -798,6 +935,32 @@ void ui_set_default_quality(int quality)
     modal_quality = default_quality;
 }
 
+bool ui_set_theme(const std::string& name, std::string& error)
+{
+    const theme::Theme* found = theme::find(name);
+    if (found == nullptr) {
+        error = "Unknown theme: " + name;
+        return false;
+    }
+    for (int i = 0; i < theme::count(); ++i) {
+        if (&theme::at(i) == found) {
+            active_theme_index = i;
+            break;
+        }
+    }
+    if (colors_enabled) {
+        init_theme_pairs();
+    }
+    apply_window_backgrounds();
+    clearok(curscr, TRUE);
+    return true;
+}
+
+std::string ui_current_theme()
+{
+    return theme::at(active_theme_index).id;
+}
+
 void ui_show_preview(const std::vector<unsigned char>& png_bytes,
                      int display_cols, int display_rows)
 {
@@ -809,7 +972,7 @@ void ui_show_preview(const std::vector<unsigned char>& png_bytes,
     const bool alert_preview =
         preview_bypassed_display || modal_mode == ModalMode::Crop;
     const int preview_attr =
-        colors_enabled ? COLOR_PAIR(PAIR_RED) : A_BOLD;
+        colors_enabled ? COLOR_PAIR(PAIR_ALERT) : A_BOLD;
     if (alert_preview) {
         wattron(preview_win, preview_attr);
     }
@@ -969,53 +1132,53 @@ void complete_command_path(std::string& buffer, std::string& hint)
 
 bool ui_prompt_save_path(std::string& path, const std::string& extension)
 {
-    if (hotkey_win == nullptr) {
+    if (details_win == nullptr) {
         return false;
     }
 
     const std::string label_name = format_label_from_extension(extension);
     const int menu_attr =
-        colors_enabled ? COLOR_PAIR(PAIR_MAGENTA) : A_NORMAL;
+        colors_enabled ? COLOR_PAIR(PAIR_SAVE) : A_NORMAL;
 
     std::string buffer;
     std::string completion_hint;
     curs_set(1);
     while (true) {
-        werase(hotkey_win);
+        werase(details_win);
         if (colors_enabled) {
-            wattron(hotkey_win, menu_attr);
+            wattron(details_win, menu_attr);
         } else {
-            wattron(hotkey_win, A_BOLD);
+            wattron(details_win, A_BOLD);
         }
-        box(hotkey_win, 0, 0);
+        box(details_win, 0, 0);
         const std::string title = " Save as " + label_name + " ";
-        mvwprintw(hotkey_win, 0, 2, "%s", title.c_str());
-        const int inner = std::max(0, getmaxx(hotkey_win) - 2);
+        mvwprintw(details_win, 0, 2, "%s", title.c_str());
+        const int inner = std::max(0, getmaxx(details_win) - 2);
         const std::string label = "Save as: ";
         const int avail = std::max(0, inner - (int)label.size());
         std::string shown = buffer;
         if ((int)shown.size() > avail) {
             shown = shown.substr(shown.size() - (size_t)avail);
         }
-        mvwaddnstr(hotkey_win, 1, 1, (label + shown).c_str(), inner);
+        mvwaddnstr(details_win, 1, 1, (label + shown).c_str(), inner);
         if (!completion_hint.empty()) {
-            draw_line(hotkey_win, 2, completion_hint);
+            draw_line(details_win, 2, completion_hint);
         }
-        draw_line(hotkey_win, 3,
+        draw_line(details_win, 3,
                   "Enter saves. Tab completes paths. Extension " + extension +
                       " is added if omitted.");
-        draw_line(hotkey_win, 4,
+        draw_line(details_win, 4,
                   "Relative paths save from this folder; absolute paths start with /.");
-        draw_line(hotkey_win, 5,
+        draw_line(details_win, 5,
                   "Selected format expects " + extension +
                       ". The folder must already exist.");
-        draw_line(hotkey_win, 6,
-                  "Existing files are overwritten. Esc cancels.");
-        wattroff(hotkey_win, colors_enabled ? menu_attr : A_BOLD);
+        draw_line(details_win, 6,
+                  "Existing files ask before overwriting. Esc cancels.");
+        wattroff(details_win, colors_enabled ? menu_attr : A_BOLD);
         const int col = std::min(1 + (int)label.size() + (int)shown.size(),
-                                 getmaxx(hotkey_win) - 2);
-        wmove(hotkey_win, 1, std::max(1, col));
-        wrefresh(hotkey_win);
+                                 getmaxx(details_win) - 2);
+        wmove(details_win, 1, std::max(1, col));
+        wrefresh(details_win);
 
         const int ch = getch();
         if (ch == '\n' || ch == '\r' || ch == KEY_ENTER) {
@@ -1048,49 +1211,49 @@ bool ui_prompt_save_path(std::string& path, const std::string& extension)
 
 bool ui_prompt_open_path(std::string& path, const std::string& error)
 {
-    if (hotkey_win == nullptr) {
+    if (details_win == nullptr) {
         return false;
     }
     const int menu_attr =
-        colors_enabled ? COLOR_PAIR(PAIR_GREEN) : A_NORMAL;
+        colors_enabled ? COLOR_PAIR(PAIR_COMMAND) : A_NORMAL;
     std::string buffer;
     std::string completion_hint;
     std::string shown_error = error;
     curs_set(1);
     while (true) {
-        werase(hotkey_win);
+        werase(details_win);
         if (colors_enabled) {
-            wattron(hotkey_win, menu_attr);
+            wattron(details_win, menu_attr);
         } else {
-            wattron(hotkey_win, A_BOLD);
+            wattron(details_win, A_BOLD);
         }
-        box(hotkey_win, 0, 0);
-        mvwprintw(hotkey_win, 0, 2, " Open image ");
-        const int inner = std::max(0, getmaxx(hotkey_win) - 2);
+        box(details_win, 0, 0);
+        mvwprintw(details_win, 0, 2, " Open image ");
+        const int inner = std::max(0, getmaxx(details_win) - 2);
         const std::string label = "Open: ";
         const int avail = std::max(0, inner - (int)label.size());
         std::string shown = buffer;
         if ((int)shown.size() > avail) {
             shown = shown.substr(shown.size() - (size_t)avail);
         }
-        mvwaddnstr(hotkey_win, 1, 1, (label + shown).c_str(), inner);
+        mvwaddnstr(details_win, 1, 1, (label + shown).c_str(), inner);
         if (!shown_error.empty()) {
-            draw_line(hotkey_win, 2, "Error: " + shown_error);
+            draw_line(details_win, 2, "Error: " + shown_error);
         } else if (!completion_hint.empty()) {
-            draw_line(hotkey_win, 2, completion_hint);
+            draw_line(details_win, 2, completion_hint);
         }
-        draw_line(hotkey_win, 3,
+        draw_line(details_win, 3,
                   "Enter opens. Tab completes paths. Esc quits.");
-        draw_line(hotkey_win, 4,
+        draw_line(details_win, 4,
                   "Relative paths use this folder; absolute paths start with /.");
-        draw_line(hotkey_win, 5,
+        draw_line(details_win, 5,
                   "PNG, JPEG, WebP, BMP, TIFF (any image OpenCV can read).");
-        draw_line(hotkey_win, 6, "Type a path and press Enter.");
-        wattroff(hotkey_win, colors_enabled ? menu_attr : A_BOLD);
+        draw_line(details_win, 6, "Type a path and press Enter.");
+        wattroff(details_win, colors_enabled ? menu_attr : A_BOLD);
         const int col = std::min(1 + (int)label.size() + (int)shown.size(),
-                                 getmaxx(hotkey_win) - 2);
-        wmove(hotkey_win, 1, std::max(1, col));
-        wrefresh(hotkey_win);
+                                 getmaxx(details_win) - 2);
+        wmove(details_win, 1, std::max(1, col));
+        wrefresh(details_win);
 
         const int ch = getch();
         if (ch == '\n' || ch == '\r' || ch == KEY_ENTER) {
@@ -1127,77 +1290,77 @@ bool ui_prompt_open_path(std::string& path, const std::string& error)
 
 bool ui_confirm_overwrite(const std::string& path)
 {
-    if (hotkey_win == nullptr) {
+    if (details_win == nullptr) {
         return false;
     }
     const int menu_attr =
-        colors_enabled ? COLOR_PAIR(PAIR_MAGENTA) : A_NORMAL;
-    werase(hotkey_win);
+        colors_enabled ? COLOR_PAIR(PAIR_SAVE) : A_NORMAL;
+    werase(details_win);
     if (colors_enabled) {
-        wattron(hotkey_win, menu_attr);
+        wattron(details_win, menu_attr);
     } else {
-        wattron(hotkey_win, A_BOLD);
+        wattron(details_win, A_BOLD);
     }
-    box(hotkey_win, 0, 0);
-    mvwprintw(hotkey_win, 0, 2, " Overwrite existing file? ");
-    const int inner = std::max(0, getmaxx(hotkey_win) - 2);
-    draw_line(hotkey_win, 1, "File already exists:");
+    box(details_win, 0, 0);
+    mvwprintw(details_win, 0, 2, " Overwrite existing file? ");
+    const int inner = std::max(0, getmaxx(details_win) - 2);
+    draw_line(details_win, 1, "File already exists:");
     std::string shown = path;
     if ((int)shown.size() > inner) {
         const int keep = std::max(0, inner - 3);
         shown = "..." + shown.substr(shown.size() - (size_t)keep);
     }
-    draw_line(hotkey_win, 2, shown);
-    draw_line(hotkey_win, 4, "Press y to overwrite. Any other key cancels.");
-    wattroff(hotkey_win, colors_enabled ? menu_attr : A_BOLD);
-    wrefresh(hotkey_win);
+    draw_line(details_win, 2, shown);
+    draw_line(details_win, 4, "Press y to overwrite. Any other key cancels.");
+    wattroff(details_win, colors_enabled ? menu_attr : A_BOLD);
+    wrefresh(details_win);
     const int ch = getch();
     return ch == 'y' || ch == 'Y';
 }
 
 bool ui_prompt_command(std::string& command)
 {
-    if (hotkey_win == nullptr) {
+    if (details_win == nullptr) {
         return false;
     }
 
     const int menu_attr =
-        colors_enabled ? COLOR_PAIR(PAIR_GREEN) : A_NORMAL;
+        colors_enabled ? COLOR_PAIR(PAIR_COMMAND) : A_NORMAL;
     std::string buffer;
     std::string completion_hint;
     curs_set(1);
     while (true) {
-        werase(hotkey_win);
+        werase(details_win);
         if (colors_enabled) {
-            wattron(hotkey_win, menu_attr);
+            wattron(details_win, menu_attr);
         } else {
-            wattron(hotkey_win, A_BOLD);
+            wattron(details_win, A_BOLD);
         }
-        box(hotkey_win, 0, 0);
-        mvwprintw(hotkey_win, 0, 2, " Command ");
-        const int inner = std::max(0, getmaxx(hotkey_win) - 2);
+        box(details_win, 0, 0);
+        mvwprintw(details_win, 0, 2, " Command ");
+        const int inner = std::max(0, getmaxx(details_win) - 2);
         const std::string label = ":";
         const int avail = std::max(0, inner - (int)label.size());
         std::string shown = buffer;
         if ((int)shown.size() > avail) {
             shown = shown.substr(shown.size() - (size_t)avail);
         }
-        mvwaddnstr(hotkey_win, 1, 1, (label + shown).c_str(), inner);
+        mvwaddnstr(details_win, 1, 1, (label + shown).c_str(), inner);
         if (!completion_hint.empty()) {
-            draw_line(hotkey_win, 2, completion_hint);
+            draw_line(details_win, 2, completion_hint);
         }
-        draw_line(hotkey_win, 3,
+        draw_line(details_win, 3,
                   ":save [png|jpg|webp|bmp|tiff] [quality]   :saveas <path>");
-        draw_line(hotkey_win, 4,
-                  ":open <path>   :reset   :recipe load/save <path>   :q");
-        draw_line(hotkey_win, 5,
+        draw_line(details_win, 4,
+                  ":open <path>  :reset  :recipe load/save <path>  :theme <name>  :q");
+        draw_line(details_win, 5,
                   "Tab completes paths. Relative paths use this folder; absolute start with /.");
-        draw_line(hotkey_win, 6, "Enter runs command. Esc cancels.");
-        wattroff(hotkey_win, colors_enabled ? menu_attr : A_BOLD);
+        draw_line(details_win, 6, "Enter runs command. Esc cancels.");
+        wattroff(details_win, colors_enabled ? menu_attr : A_BOLD);
         const int col = std::min(1 + (int)label.size() + (int)shown.size(),
-                                 getmaxx(hotkey_win) - 2);
-        wmove(hotkey_win, 1, std::max(1, col));
-        wrefresh(hotkey_win);
+                                 getmaxx(details_win) - 2);
+        wmove(details_win, 1, std::max(1, col));
+        wrefresh(details_win);
 
         const int ch = getch();
         if (ch == '\n' || ch == '\r' || ch == KEY_ENTER) {
@@ -1244,9 +1407,9 @@ void ui_shutdown()
         delwin(preview_win);
         preview_win = nullptr;
     }
-    if (hotkey_win != nullptr) {
-        delwin(hotkey_win);
-        hotkey_win = nullptr;
+    if (details_win != nullptr) {
+        delwin(details_win);
+        details_win = nullptr;
     }
     endwin();
 }

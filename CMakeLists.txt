@@ -28,6 +28,7 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/logo_image.hpp"
 add_executable(dead_pixel
     src/main.cpp
     src/filter_stack.cpp
+    src/theme.cpp
     src/recipe.cpp
     src/editor.cpp
     src/renderer.cpp
