@@ -17,6 +17,10 @@
 #include "theme.hpp"
 #include "ui.hpp"
 
+#ifndef DEAD_PIXEL_VERSION
+#define DEAD_PIXEL_VERSION "dev"
+#endif
+
 namespace
 {
 constexpr int CELL_WIDTH = 8;
@@ -33,6 +37,7 @@ struct CliOptions
     int quality = 85;
     bool force = false;
     bool help = false;
+    bool version = false;
     bool list_filters = false;
     bool list_themes = false;
 };
@@ -101,6 +106,7 @@ void print_usage(std::ostream& out)
            "  --list-themes     print available themes\n"
            "  --force           allow --out to overwrite an existing file\n"
            "  --list-filters    print filter categories and names\n"
+           "  --version         print version and exit\n"
            "  --help            show this help\n";
 }
 
@@ -131,6 +137,8 @@ bool parse_cli(int argc, char** argv, CliOptions& options,
         };
         if (arg == "--help" || arg == "-h") {
             options.help = true;
+        } else if (arg == "--version") {
+            options.version = true;
         } else if (arg == "--force") {
             options.force = true;
         } else if (arg == "--list-filters") {
@@ -303,6 +311,10 @@ int main(int argc, char** argv)
         std::cerr << cli_error << '\n';
         print_usage(std::cerr);
         return 1;
+    }
+    if (options.version) {
+        std::cout << "dead_pixel " << DEAD_PIXEL_VERSION << '\n';
+        return 0;
     }
     if (options.help) {
         print_usage(std::cout);

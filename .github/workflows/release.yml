@@ -1,0 +1,55 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake g++ libopencv-dev libncurses-dev
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Verify version
+        run: |
+          set -euo pipefail
+          EXPECTED="${GITHUB_REF_NAME#v}"
+          ACTUAL="$(./build/dead_pixel --version | awk '{print $2}')"
+          echo "tag=${EXPECTED} binary=${ACTUAL}"
+          test "${ACTUAL}" = "${EXPECTED}"
+          ./build/dead_pixel --help > /dev/null
+
+      - name: Package
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          PKG="dead_pixel-linux-x86_64-v${VERSION}"
+          mkdir -p "dist/${PKG}"
+          install -m 0755 build/dead_pixel "dist/${PKG}/dead_pixel"
+          cp README.md LICENSE AI_DISCLAIMER.md "dist/${PKG}/"
+          tar -C dist -czf "${PKG}.tar.gz" "${PKG}"
+          sha256sum "${PKG}.tar.gz" > SHA256SUMS
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            dead_pixel-linux-x86_64-v*.tar.gz SHA256SUMS \
+            --title "LomoLabs DeadPixel ${GITHUB_REF_NAME}" \
+            --generate-notes

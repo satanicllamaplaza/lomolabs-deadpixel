@@ -1,28 +1,6 @@
 > **AI disclosure:** Built as part of my personal learning program with heavy AI assistance. [Read the full AI disclosure](AI_DISCLAIMER.md).
 
-```
-        ▒▒▓███ ▓▓▓▓▒               ██▓▓▓
-       ▒▓██████████▓▓▓▓▓▓▒▒▒░░  ▓▓ ▓▓▓  █
-     ▒▒███▓▓▓▓▓██████████████▓▓▒▒▒░▓▓▓ ███
-     ▒████▓░▒▓▓▒▒▒░▒▒▓▓▓▓▓██████▓▓▒▒░░▒▒ ▓▓
-    ▒▓████░▒▓▓▓▓▓▒▒▒▒▒▒▒░░▒▒▒▓▓▓█▓▒▓████▓▓░
-    ▓████░░▒▓▓▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░▒▓▓▓███▓▒░
-    ████▓░▒▓▒▒▓▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░█▓▓▓▓▒░
-   ▓████▒░▒░██░░░██░░▒▒▒▒▒▒▒▒▒▒▒▒░░░░▓█▓▓▒▓░░
-  ▓▓███▓░▒▒░░██░██░░░▒▒▒▒░██░░░██░░░▒█▓▓░▓░░
-  ▓████▓░▒▒░░░███░░░░▒▒▒▒░░██░██░░░░▓█▓▒▒▓░░
- ▓▓███▓░░▒▒░░██░██░░░▒▒▒▒░░░███░░░░▒█▓▓▒▓▒░
- ▒████▓░░░░░██░░░██░░█▓▓░░░██░██░░░▓█▓▒▓▓░░
- ▒▓███████▓▓▓▒▒▒░░░▄▄▄▄▄░░██░░░██░░█▓▓░▓▒░
-  ▒▒▓▓▓████████████▓▓▓▓▒▒▒░░░░░░░▒█▓▓▒▒▓░░
-     ░░░░▒▒▓▓▓▓▓████████████▓▒▓▒▒█▓▓▒▒▓░░
-   ▒▒▓▒░▓▒▒▒░▒░░▒░▒▓▓▓▓▓▓██▓▓██▒██▓▓░▓▒░
-  ▒▓███▓▓▒▒▒░░▒▒▓▒▒▒▒▒▒▒░▒▒▒▒▓▓▓▒▒▒░▒░░▒░
- ░▒█▓██▓▒▓████▒▒▓▓▓▓▓▓▓▓▒░▒▒▒░░█▓▓▓░▒▓██▓▒░
-  ░▒░▒▒░▓▓▒▒▒▓█▓▒▒▓▒▓▓▓▒░░▒░▓██▓▒▒▒▒░▓▓██▓▒░
-▒▒▒▒▒▒░░▓▒▒▒▒▒▒█▓░░░░░░░░░░▒██░▒▒▒▒▒░▒▒▒▒▒░
-▒▒▒▒▒▒▒░░▒▒▒▒▒▒░▓░░░░░░░░░░▒▓█░▒▒▒▒░░░░░░▒▒▒▒▒
-```
+![LomoLabs DeadPixel logo](assets/dead_pixel_logo.png)
 
 # LomoLabs DeadPixel
 
@@ -34,7 +12,29 @@ protocol. Part of the Lomo Labs family (with Film Roll).
   and ncurses)
 - Image work: OpenCV (`core`, `imgcodecs`, `imgproc`)
 - Terminal UI: ncurses + Kitty graphics protocol
-- Status: ordered non-destructive filter stack with vim-style controls
+- License: **GPL-3.0-or-later** (see [LICENSE](LICENSE))
+- Version: **1.0.0**
+
+## Quick start
+
+Needs Linux, a C++17 compiler, CMake 3.16+, OpenCV (`core`, `imgcodecs`,
+`imgproc`), ncursesw, and a **Kitty graphics protocol** terminal (Kitty,
+Ghostty, WezTerm, etc.) for the splash and image preview.
+
+On Debian/Ubuntu:
+
+```sh
+sudo apt install build-essential cmake libopencv-dev libncurses-dev
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+./build/dead_pixel path/to/photo.jpg
+```
+
+Other distros and install steps are in [Build](#build). Prebuilt Linux x86_64
+tarballs, when published, are attached to
+[GitHub Releases](https://github.com/satanicllamaplaza/lomolabs-deadpixel/releases);
+they expect your system OpenCV/ncursesw runtime libraries, so building from
+source is the most portable option if a binary does not load.
 
 ## Current state
 
@@ -250,6 +250,7 @@ grayscale 80
                             [--theme <name>]
 ./build/dead_pixel --list-filters
 ./build/dead_pixel --list-themes
+./build/dead_pixel --version
 ./build/dead_pixel --help
 ```
 
@@ -262,12 +263,12 @@ grayscale 80
 - `--force` — allow `--out` to overwrite an existing file (without it,
   headless mode refuses to clobber an existing destination).
 - `--list-filters` — print filter categories and names.
+- `--version` — print the binary version and exit.
 
 ## Layout
 
 ```
 deadpixel/
-  AGENTS.md          agent instructions for this repo
   assets/
     dead_pixel_logo.png  embedded splash logo (400x400, resized/optimized)
   src/
@@ -279,8 +280,11 @@ deadpixel/
     renderer.*       immutable source image + transform + stack render
     ui.*             ncurses panes, modals, splash, key handling, Kitty output
     main.*           wiring + event loop + command/save handling
+  .github/workflows/  CI build check + tagged release tarball workflow
   CMakeLists.txt
-  references/        old scratch code (untracked)
+  README.md
+  LICENSE            GPL-3.0-or-later
+  AI_DISCLAIMER.md   owner-maintained disclosure
 ```
 
 ## Architecture rule
@@ -299,11 +303,23 @@ deadpixel/
 
 ## Build
 
-Needs OpenCV (core, imgcodecs, imgproc) and ncurses.
+Needs a C++17 compiler, CMake 3.16+, OpenCV (`core`, `imgcodecs`, `imgproc`),
+and ncursesw:
+
+- **Debian/Ubuntu:** `sudo apt install build-essential cmake libopencv-dev libncurses-dev`
+- **Fedora:** `sudo dnf install gcc-c++ cmake opencv-devel ncurses-devel`
+- **Arch:** `sudo pacman -S base-devel cmake opencv ncurses`
 
 ```sh
-cmake -S . -B build
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
+```
+
+Optional install (copies the binary to `bin/` and docs to
+`share/doc/dead_pixel/`):
+
+```sh
+cmake --install build --prefix ~/.local
 ```
 
 ## Run
@@ -317,6 +333,26 @@ Run inside a Kitty-compatible terminal (at least 68 columns × 16 rows):
 Running `./build/dead_pixel` with no image shows the splash, then opens the
 editor with an image-path prompt in the Details box (`Tab` completes paths,
 `Enter` opens, `Esc` quits; invalid paths keep the prompt with an error).
+
+## Troubleshooting
+
+- **Splash or preview is blank:** your terminal does not support the Kitty
+  graphics protocol. Use Kitty, Ghostty, WezTerm, or another compatible
+  terminal; plain ncurses terminals only show the text UI.
+- **"Terminal too small":** the editor needs at least 68 columns × 16 rows.
+- **Prebuilt binary fails to load shared libraries:** OpenCV/ncurses library
+  versions differ across distros. Install your distro's OpenCV and ncursesw
+  runtime packages, or rebuild from source.
+- **Theme looks plain:** themes need 256-color support; without it the UI falls
+  back to the terminal palette.
+- **Theme choice isn't remembered:** check that `$XDG_CONFIG_HOME` (or
+  `~/.config`) is writable; settings live in `dead_pixel/settings`.
+
+## License
+
+LomoLabs DeadPixel is licensed under **GPL-3.0-or-later**. See
+[LICENSE](LICENSE). It links against OpenCV (Apache-2.0) and ncurses
+(MIT-style).
 
 ## Roadmap
 
@@ -344,5 +380,7 @@ editor with an image-path prompt in the Details box (`Tab` completes paths,
 - [x] Four-box layout (filter list + Keys, preview + Details with filter
       descriptions)
 - [x] Slider-bar filter rows with track, knob, and value
+- [x] Public v1 release prep (GPL-3.0-or-later, versioning, install target,
+      CI build check, tagged release workflow)
 - [ ] Headless batch mode with recipes across multiple images
 - [ ] Optional Nerd Font icon toggle with plain-text fallback

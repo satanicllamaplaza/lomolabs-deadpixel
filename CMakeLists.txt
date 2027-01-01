@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(dead_pixel LANGUAGES CXX)
+project(dead_pixel VERSION 1.0.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -47,4 +47,12 @@ target_link_libraries(dead_pixel PRIVATE
     ${CURSES_LIBRARIES}
 )
 
+target_compile_definitions(dead_pixel PRIVATE
+    DEAD_PIXEL_VERSION="${PROJECT_VERSION}"
+)
+
 target_compile_options(dead_pixel PRIVATE -Wall -Wextra -Wpedantic)
+
+install(TARGETS dead_pixel RUNTIME DESTINATION bin)
+install(FILES README.md LICENSE AI_DISCLAIMER.md
+        DESTINATION share/doc/dead_pixel)
