@@ -58,9 +58,17 @@ void ui_show_preview(const std::vector<unsigned char>& png_bytes,
                      int display_cols, int display_rows);
 int ui_read_key();
 bool ui_is_resize_key(int key);
+enum class OverwriteChoice
+{
+    Overwrite,
+    NewFile,
+    Cancel,
+};
+
 bool ui_prompt_save_path(std::string& path, const std::string& extension);
 bool ui_prompt_open_path(std::string& path, const std::string& error);
-bool ui_confirm_overwrite(const std::string& path);
+OverwriteChoice ui_confirm_overwrite(const std::string& path,
+                                     const std::string& new_path);
 bool ui_prompt_command(std::string& command);
 void ui_shutdown();
 

@@ -198,9 +198,11 @@ through the current filter stack and write it in the chosen format.
     rejected with a clear error and nothing is written.
   - The destination folder must already exist.
   - Spaces in names are allowed; the path is passed directly to the writer.
-  - If the target file already exists, an overwrite prompt appears; press `y`
-    to replace it, any other key cancels. The same prompt guards `s`,
-    `:save`, and `:saveas`.
+  - If the target file already exists, a File exists prompt appears: `y`
+    overwrites, `n` saves to the next free numbered path (`photo1.jpg`,
+    `photo2.jpg`, …; the candidate path is shown), and `c` (or any other key)
+    cancels. The same prompt guards `s`, `:save`, `:saveas`, and
+    `:recipe save`.
   - `Enter` saves, `Esc` cancels. Both success and failure reasons appear in
     the status bar.
 
@@ -212,9 +214,9 @@ Split into four boxes:
   stack with slider bars (modal menus replace it while active)
 - **Keys** (bottom-left, compact) — core key bindings; `?` opens full help
 - **preview** (top-right) — live image, aspect-ratio preserved and centered
-- **Details** (bottom-right) — image info, geometry summary, selected filter
-  name/value/range/default/description, status messages, mode hints, and
-  prompts (open/save/command/overwrite)
+- **Details** (bottom-right) — image info, geometry summary, selected (or
+  add-picker highlighted) filter name/value/range/default/description, status
+  messages, mode hints, and prompts (open/save/command/overwrite)
 
 ### Recipes
 

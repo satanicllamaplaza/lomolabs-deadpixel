@@ -488,9 +488,14 @@ void draw_side_pane(const Editor& editor)
         std::snprintf(line, sizeof(line), " Flip H: %-3s  Flip V: %-3s",
                       t.flip_h ? "on" : "off", t.flip_v ? "on" : "off");
         draw_line(side_win, 4, line);
-        draw_line(side_win, 5, " h/j/k/l move  H/L/K/J size");
-        draw_line(side_win, 6, " p aspect  [ ] straighten");
-        draw_line(side_win, 7, " r rot  f/F flip  Enter/Esc");
+        draw_line(side_win, 6, " h/j/k/l  move crop");
+        draw_line(side_win, 7, " H/L/K/J  size");
+        draw_line(side_win, 8, " p        cycle aspect");
+        draw_line(side_win, 9, " [ / ]    straighten");
+        draw_line(side_win, 10, " r        rotate");
+        draw_line(side_win, 11, " f / F    flip H/V");
+        draw_line(side_win, 12, " Enter    apply");
+        draw_line(side_win, 13, " Esc      cancel");
         wattroff(side_win, theme_attr);
     } else if (modal_mode == ModalMode::SaveQuality) {
         wattron(side_win, theme_attr);
@@ -641,7 +646,39 @@ void draw_details_box(const Editor& editor, const PictureInfo& info)
     }
     draw_line(details_win, 2, transform_summary(editor.transform()));
 
-    if (const filters::Filter* selected = editor.selected_filter()) {
+    if (modal_mode == ModalMode::AddFilter) {
+        char line[192];
+        if (modal_add_in_list) {
+            const filters::FilterCategory& category =
+                filters::filter_category(add_active_category);
+            const int index =
+                std::clamp(modal_index, 0, std::max(0, category.count - 1));
+            if (category.count > 0) {
+                const filters::Filter sample =
+                    filters::make_filter(category.kinds[index]);
+                std::snprintf(line, sizeof(line), "Highlight: %s",
+                              filters::filter_name(sample));
+                draw_line(details_win, 3, line);
+                draw_line(details_win, 4,
+                          filters::filter_description(sample));
+                std::snprintf(line, sizeof(line),
+                              "Range %d..%d, default %d",
+                              filters::filter_min(sample),
+                              filters::filter_max(sample),
+                              filters::filter_default(sample));
+                draw_line(details_win, 5, line);
+            }
+        } else {
+            const filters::FilterCategory& category =
+                filters::filter_category(modal_index);
+            std::snprintf(line, sizeof(line), "Category: %s (%d filters)",
+                          category.name, category.count);
+            draw_line(details_win, 3, line);
+            draw_line(details_win, 4,
+                      "Enter/l opens a category to browse filters.");
+            draw_line(details_win, 5, "Esc cancels.");
+        }
+    } else if (const filters::Filter* selected = editor.selected_filter()) {
         char line[192];
         std::snprintf(line, sizeof(line), "Filter %d/%d: %s %d%%%s",
                       editor.selected() + 1, editor.size(),
@@ -1288,11 +1325,20 @@ bool ui_prompt_open_path(std::string& path, const std::string& error)
     return true;
 }
 
-bool ui_confirm_overwrite(const std::string& path)
+OverwriteChoice ui_confirm_overwrite(const std::string& path,
+                                     const std::string& new_path)
 {
     if (details_win == nullptr) {
-        return false;
+        return OverwriteChoice::Cancel;
     }
+    auto fit_path = [&](const std::string& raw, int inner) {
+        std::string shown = raw;
+        if ((int)shown.size() > inner) {
+            const int keep = std::max(0, inner - 3);
+            shown = "..." + shown.substr(shown.size() - (size_t)keep);
+        }
+        return shown;
+    };
     const int menu_attr =
         colors_enabled ? COLOR_PAIR(PAIR_SAVE) : A_NORMAL;
     werase(details_win);
@@ -1302,20 +1348,23 @@ bool ui_confirm_overwrite(const std::string& path)
         wattron(details_win, A_BOLD);
     }
     box(details_win, 0, 0);
-    mvwprintw(details_win, 0, 2, " Overwrite existing file? ");
+    mvwprintw(details_win, 0, 2, " File exists ");
     const int inner = std::max(0, getmaxx(details_win) - 2);
     draw_line(details_win, 1, "File already exists:");
-    std::string shown = path;
-    if ((int)shown.size() > inner) {
-        const int keep = std::max(0, inner - 3);
-        shown = "..." + shown.substr(shown.size() - (size_t)keep);
-    }
-    draw_line(details_win, 2, shown);
-    draw_line(details_win, 4, "Press y to overwrite. Any other key cancels.");
+    draw_line(details_win, 2, fit_path(path, inner));
+    draw_line(details_win, 3, "n would save as:");
+    draw_line(details_win, 4, fit_path(new_path, inner));
+    draw_line(details_win, 6, "y overwrite  n new  c cancel");
     wattroff(details_win, colors_enabled ? menu_attr : A_BOLD);
     wrefresh(details_win);
     const int ch = getch();
-    return ch == 'y' || ch == 'Y';
+    if (ch == 'y' || ch == 'Y') {
+        return OverwriteChoice::Overwrite;
+    }
+    if (ch == 'n' || ch == 'N') {
+        return OverwriteChoice::NewFile;
+    }
+    return OverwriteChoice::Cancel;
 }
 
 bool ui_prompt_command(std::string& command)

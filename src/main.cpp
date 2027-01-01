@@ -43,6 +43,32 @@ bool file_exists(const std::string& path)
     return std::filesystem::exists(path, ec);
 }
 
+std::string numbered_path(const std::string& path, int index)
+{
+    const size_t slash = path.find_last_of("/\\");
+    const size_t dot = path.find_last_of('.');
+    const size_t name_start =
+        slash == std::string::npos ? 0 : slash + 1;
+    const bool has_extension = dot != std::string::npos &&
+                               dot > name_start && dot + 1 < path.size();
+    const std::string stem =
+        has_extension ? path.substr(0, dot) : path;
+    const std::string extension =
+        has_extension ? path.substr(dot) : std::string();
+    return stem + std::to_string(index) + extension;
+}
+
+std::string next_available_path(const std::string& path)
+{
+    for (int index = 1; index < 100000; ++index) {
+        const std::string candidate = numbered_path(path, index);
+        if (!file_exists(candidate)) {
+            return candidate;
+        }
+    }
+    return numbered_path(path, 1);
+}
+
 bool parse_quality_text(const std::string& text, int& out)
 {
     const std::string trimmed = trim_whitespace(text);
@@ -433,6 +459,24 @@ int main(int argc, char** argv)
 
     auto draw_panels = [&]() { ui_draw_panes(editor, info); };
 
+    // Returns false only when the user cancels the overwrite prompt. Choosing
+    // "new" replaces target with the next available numbered path.
+    auto resolve_target = [&](std::string& target) -> bool {
+        if (!file_exists(target)) {
+            return true;
+        }
+        const std::string new_path = next_available_path(target);
+        draw_panels();
+        const OverwriteChoice choice = ui_confirm_overwrite(target, new_path);
+        if (choice == OverwriteChoice::Cancel) {
+            return false;
+        }
+        if (choice == OverwriteChoice::NewFile) {
+            target = new_path;
+        }
+        return true;
+    };
+
     if (!options.recipe_path.empty()) {
         ui_set_status("Loaded recipe: " + options.recipe_path + " (" +
                       std::to_string(editor.size()) + " filters)");
@@ -541,15 +585,12 @@ int main(int argc, char** argv)
                     draw_panels();
                     continue;
                 }
-                const std::string output =
+                std::string output =
                     make_output_path(renderer.source_path(), extension);
-                if (file_exists(output)) {
+                if (!resolve_target(output)) {
+                    ui_set_status("Save cancelled - file exists: " + output);
                     draw_panels();
-                    if (!ui_confirm_overwrite(output)) {
-                        ui_set_status("Save cancelled - file exists: " + output);
-                        draw_panels();
-                        continue;
-                    }
+                    continue;
                 }
                 if (renderer.save_image(output, editor.transform(),
                                         editor.stack(), quality)) {
@@ -572,32 +613,19 @@ int main(int argc, char** argv)
                     args += expected;
                 }
                 std::string path_error;
-                const std::string normalized =
+                std::string target =
                     normalize_save_path(args, expected, path_error);
-                if (normalized.empty()) {
+                if (target.empty()) {
                     ui_set_status("Save failed: " + path_error);
-                } else if (file_exists(normalized)) {
-                    draw_panels();
-                    if (!ui_confirm_overwrite(normalized)) {
-                        ui_set_status("Save cancelled - file exists: " +
-                                      normalized);
-                    } else if (renderer.save_image(normalized,
-                                                   editor.transform(),
-                                                   editor.stack(),
-                                                   options.quality)) {
-                        ui_set_status("Saved: " + normalized);
-                    } else {
-                        ui_set_status("Save failed: could not write " +
-                                      normalized +
-                                      " (check folder permissions)");
-                    }
-                } else if (renderer.save_image(normalized, editor.transform(),
+                } else if (!resolve_target(target)) {
+                    ui_set_status("Save cancelled - file exists: " + target);
+                } else if (renderer.save_image(target, editor.transform(),
                                                editor.stack(),
                                                options.quality)) {
-                    ui_set_status("Saved: " + normalized);
+                    ui_set_status("Saved: " + target);
                 } else {
-                    ui_set_status("Save failed: could not write " +
-                                  normalized + " (check folder permissions)");
+                    ui_set_status("Save failed: could not write " + target +
+                                  " (check folder permissions)");
                 }
                 draw_panels();
                 continue;
@@ -684,14 +712,11 @@ int main(int argc, char** argv)
                     if (std::filesystem::path(path).extension().empty()) {
                         path += ".recipe";
                     }
-                    if (file_exists(path)) {
+                    if (!resolve_target(path)) {
+                        ui_set_status("Recipe save cancelled - file exists: " +
+                                      path);
                         draw_panels();
-                        if (!ui_confirm_overwrite(path)) {
-                            ui_set_status("Recipe save cancelled - file exists: " +
-                                          path);
-                            draw_panels();
-                            continue;
-                        }
+                        continue;
                     }
                     std::string recipe_error;
                     if (recipe::save_file(path, editor.stack(),
@@ -711,15 +736,12 @@ int main(int argc, char** argv)
             continue;
         }
         if (event == UiEvent::Save) {
-            const std::string output =
+            std::string output =
                 make_output_path(renderer.source_path(), action.extension);
-            if (file_exists(output)) {
+            if (!resolve_target(output)) {
+                ui_set_status("Save cancelled - file exists: " + output);
                 draw_panels();
-                if (!ui_confirm_overwrite(output)) {
-                    ui_set_status("Save cancelled - file exists: " + output);
-                    draw_panels();
-                    continue;
-                }
+                continue;
             }
             if (renderer.save_image(output, editor.transform(),
                                     editor.stack(), action.quality)) {
@@ -739,21 +761,19 @@ int main(int argc, char** argv)
                 ui_set_status("Save cancelled");
             } else {
                 std::string path_error;
-                const std::string normalized =
+                std::string target =
                     normalize_save_path(path, action.extension, path_error);
-                if (normalized.empty()) {
+                if (target.empty()) {
                     ui_set_status("Save failed: " + path_error);
-                } else if (file_exists(normalized) &&
-                           !ui_confirm_overwrite(normalized)) {
-                    ui_set_status("Save cancelled - file exists: " + normalized);
-                } else if (renderer.save_image(normalized,
-                                               editor.transform(),
+                } else if (!resolve_target(target)) {
+                    ui_set_status("Save cancelled - file exists: " + target);
+                } else if (renderer.save_image(target, editor.transform(),
                                                editor.stack(),
                                                action.quality)) {
-                    ui_set_status("Saved: " + normalized);
+                    ui_set_status("Saved: " + target);
                 } else {
-                    ui_set_status("Save failed: could not write " +
-                                  normalized + " (check folder permissions)");
+                    ui_set_status("Save failed: could not write " + target +
+                                  " (check folder permissions)");
                 }
             }
             draw_panels();

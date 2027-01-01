@@ -2,6 +2,7 @@
 /build/
 
 # Local scratch / reference material
+/AGENTS.md
 /references/
 /test_image.jpg
 *.png
