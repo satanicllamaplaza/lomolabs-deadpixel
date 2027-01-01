@@ -12,7 +12,8 @@ namespace recipe
 {
 namespace
 {
-constexpr const char* HEADER = "dead_pixel_recipe 1";
+constexpr const char* HEADER = "deadpixel_recipe 1";
+constexpr const char* LEGACY_HEADER = "dead_pixel_recipe 1";
 
 std::string trim(const std::string& text)
 {
@@ -92,7 +93,7 @@ bool parse(const std::string& text, filters::FilterStack& stack,
             continue;
         }
         if (!header_seen) {
-            if (trimmed != HEADER) {
+            if (trimmed != HEADER && trimmed != LEGACY_HEADER) {
                 error = "Line " + std::to_string(line_number) +
                         ": expected '" + HEADER + "'";
                 return false;

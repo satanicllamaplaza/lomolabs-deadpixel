@@ -1,6 +1,6 @@
 > **AI disclosure:** Built as part of my personal learning program with heavy AI assistance. [Read the full AI disclosure](AI_DISCLAIMER.md).
 
-![LomoLabs DeadPixel logo](assets/dead_pixel_logo.png)
+![LomoLabs DeadPixel logo](assets/deadpixel_logo.png)
 
 # LomoLabs DeadPixel
 
@@ -27,14 +27,24 @@ On Debian/Ubuntu:
 sudo apt install build-essential cmake libopencv-dev libncurses-dev
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
-./build/dead_pixel path/to/photo.jpg
+./build/deadpixel path/to/photo.jpg
 ```
 
 Other distros and install steps are in [Build](#build). Prebuilt Linux x86_64
-tarballs, when published, are attached to
-[GitHub Releases](https://github.com/satanicllamaplaza/lomolabs-deadpixel/releases);
-they expect your system OpenCV/ncursesw runtime libraries, so building from
-source is the most portable option if a binary does not load.
+tarballs and `.deb` packages are attached to
+[GitHub Releases](https://github.com/satanicllamaplaza/lomolabs-deadpixel/releases).
+The `.deb` installs `/usr/bin/deadpixel` directly into `PATH`:
+
+```sh
+sudo apt install ./deadpixel_1.0.0_amd64_ubuntu24.04.deb   # or ubuntu22.04
+deadpixel path/to/photo.jpg
+```
+
+Packages are built natively for the Ubuntu release in their filename and
+depend on that release's OpenCV/ncursesw libraries. Tarballs expect system
+OpenCV/ncursesw runtime libraries too; building from source is the most
+portable option if a binary does not load. To remove the `.deb`:
+`sudo apt remove deadpixel`.
 
 ## Current state
 
@@ -85,7 +95,7 @@ Initial filters (each stacks independently, with a display bar and value):
 On startup a splash screen shows the Dead Pixel logo image centered in the
 terminal with the `LomoLabs DeadPixel` brand and `press any key to continue`.
 The image is `deadPixel_logo_reference.png` resized to a compact 400×400 PNG
-at `assets/dead_pixel_logo.png` and embedded into the binary at configure
+at `assets/deadpixel_logo.png` and embedded into the binary at configure
 time; it is drawn with the Kitty graphics protocol like the preview. The brand
 also stays visible in the side-pane title.
 
@@ -121,7 +131,7 @@ also stays visible in the side-pane title.
   hint)
 - `:` — command mode (see below)
 - `s` — open the save-format menu, then `j`/`k` + `Enter` to save as
-  `<name>_dead_pixel.<ext>` (JPEG/WebP then ask for a quality)
+  `<name>_deadpixel.<ext>` (JPEG/WebP then ask for a quality)
 - `S` — open the save-format menu, choose a format (and quality for
   JPEG/WebP), then enter a path (Tab completes paths)
 - `Esc` — cancel picker/format menu / clear status
@@ -165,8 +175,8 @@ Themes use xterm-256 palette colors. The default is **Gruvbox Dark**; also
 included: `terminal` (your own terminal palette), `gruvbox_dark`,
 `gruvbox_light`, `dracula`, `tokyo_night`, `tokyo_night_day`. Switch in-session
 with `:theme <name>` or at startup with `--theme <name>`; successful selections
-are saved automatically to `$XDG_CONFIG_HOME/dead_pixel/settings` (falling back
-to `~/.config/dead_pixel/settings`). On terminals without 256-color support,
+are saved automatically to `$XDG_CONFIG_HOME/deadpixel/settings` (falling back
+to `~/.config/deadpixel/settings`). On terminals without 256-color support,
 named themes fall back to the terminal palette.
 
 Filter rows show a slider track with a knob and value, e.g.
@@ -183,14 +193,14 @@ skip straight ahead. Both save commands render the full-resolution original
 through the current filter stack and write it in the chosen format.
 
 - `s` saves next to the source image as
-  `<source_stem>_dead_pixel.<ext>` and reports the exact path in the status bar.
+  `<source_stem>_deadpixel.<ext>` and reports the exact path in the status bar.
 - `S` first picks the format (and quality if lossy), then opens a
   `Save as <FORMAT>` prompt:
   - Press `Tab` to complete paths: matching entries extend to their longest
     common prefix (directories gain a trailing `/`); ambiguous matches are
     listed in the prompt.
   - Type a **relative path** (for example `edited.jpg` or `out/shot.webp`) to
-    save from the folder where `dead_pixel` was launched.
+    save from the folder where `deadpixel` was launched.
   - Type an **absolute path** (starts with `/`, for example
     `/home/you/photos/edited.png`) to save elsewhere.
   - If you omit the extension (`edited`), the selected format's extension is
@@ -228,13 +238,14 @@ or crop data) that round-trip through `:recipe save` / `:recipe load` and
 omitted):
 
 ```
-dead_pixel_recipe 1
+deadpixel_recipe 1
 red gain 130
 - vignette 50
 grayscale 80
 ```
 
-- First meaningful line must be `dead_pixel_recipe 1`.
+- First meaningful line must be `deadpixel_recipe 1` (legacy
+  `dead_pixel_recipe 1` headers are still accepted when loading).
 - One filter per line: `<filter name> <value>` in stack order. Prefix with
   `- ` to keep the entry disabled.
 - Filter names are the lowercase names shown in the add-filter menu
@@ -245,13 +256,13 @@ grayscale 80
 ### CLI flags
 
 ```sh
-./build/dead_pixel [<image>] [--recipe <path>] [--out <path>]
+./build/deadpixel [<image>] [--recipe <path>] [--out <path>]
                             [--quality <1-100>] [--force]
                             [--theme <name>]
-./build/dead_pixel --list-filters
-./build/dead_pixel --list-themes
-./build/dead_pixel --version
-./build/dead_pixel --help
+./build/deadpixel --list-filters
+./build/deadpixel --list-themes
+./build/deadpixel --version
+./build/deadpixel --help
 ```
 
 - `--recipe <path>` — load a filter recipe on startup (interactive or headless).
@@ -270,7 +281,7 @@ grayscale 80
 ```
 deadpixel/
   assets/
-    dead_pixel_logo.png  embedded splash logo (400x400, resized/optimized)
+    deadpixel_logo.png  embedded splash logo (400x400, resized/optimized)
   src/
     filter_stack.*   variant-based filter parameter structs, categories, descriptions, stack
     theme.*          built-in dark/light palettes + saved theme setting
@@ -280,7 +291,7 @@ deadpixel/
     renderer.*       immutable source image + transform + stack render
     ui.*             ncurses panes, modals, splash, key handling, Kitty output
     main.*           wiring + event loop + command/save handling
-  .github/workflows/  CI build check + tagged release tarball workflow
+  .github/workflows/  CI build check + tagged release workflow (tarball + .deb)
   CMakeLists.txt
   README.md
   LICENSE            GPL-3.0-or-later
@@ -316,10 +327,17 @@ cmake --build build
 ```
 
 Optional install (copies the binary to `bin/` and docs to
-`share/doc/dead_pixel/`):
+`share/doc/deadpixel/`):
 
 ```sh
 cmake --install build --prefix ~/.local
+```
+
+To build a `.deb` locally for your current Ubuntu/Debian release:
+
+```sh
+cpack --config build/CPackConfig.cmake -G DEB -B build/pkg
+sudo apt install ./build/pkg/deadpixel_*.deb
 ```
 
 ## Run
@@ -327,10 +345,10 @@ cmake --install build --prefix ~/.local
 Run inside a Kitty-compatible terminal (at least 68 columns × 16 rows):
 
 ```sh
-./build/dead_pixel path/to/photo.jpg
+./build/deadpixel path/to/photo.jpg
 ```
 
-Running `./build/dead_pixel` with no image shows the splash, then opens the
+Running `./build/deadpixel` with no image shows the splash, then opens the
 editor with an image-path prompt in the Details box (`Tab` completes paths,
 `Enter` opens, `Esc` quits; invalid paths keep the prompt with an error).
 
@@ -346,7 +364,7 @@ editor with an image-path prompt in the Details box (`Tab` completes paths,
 - **Theme looks plain:** themes need 256-color support; without it the UI falls
   back to the terminal palette.
 - **Theme choice isn't remembered:** check that `$XDG_CONFIG_HOME` (or
-  `~/.config`) is writable; settings live in `dead_pixel/settings`.
+  `~/.config`) is writable; settings live in `deadpixel/settings`.
 
 ## License
 

@@ -6,10 +6,11 @@
 /references/
 /test_image.jpg
 *.png
-!/assets/dead_pixel_logo.png
+!/assets/deadpixel_logo.png
 *.jpg
 *.jpeg
 *.o
 *.out
+*.deb
 *.swp
 .DS_Store

@@ -4,7 +4,7 @@
 
 #include "filter_stack.hpp"
 
-// Line-based recipe files: one "dead_pixel_recipe 1" header followed by one
+// Line-based recipe files: one "deadpixel_recipe 1" header followed by one
 // filter per line in stack order, e.g. "red gain 120", "- vignette 50" for a
 // disabled entry. Recipes serialize the filter stack only (no geometry).
 namespace recipe

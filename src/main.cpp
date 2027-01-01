@@ -17,8 +17,8 @@
 #include "theme.hpp"
 #include "ui.hpp"
 
-#ifndef DEAD_PIXEL_VERSION
-#define DEAD_PIXEL_VERSION "dev"
+#ifndef DEADPIXEL_VERSION
+#define DEADPIXEL_VERSION "dev"
 #endif
 
 namespace
@@ -94,7 +94,7 @@ bool parse_quality_text(const std::string& text, int& out)
 
 void print_usage(std::ostream& out)
 {
-    out << "Usage: dead_pixel [<image>] [options]\n"
+    out << "Usage: deadpixel [<image>] [options]\n"
            "\n"
            "With no image, opens the splash then an image-path prompt.\n"
            "\n"
@@ -188,7 +188,7 @@ std::string make_output_path(const std::string& source,
                              (slash == std::string::npos || dot > slash))
                                 ? dot
                                 : source.size();
-    return source.substr(0, stem_end) + "_dead_pixel" + extension;
+    return source.substr(0, stem_end) + "_deadpixel" + extension;
 }
 
 std::string basename_of(const std::string& path)
@@ -313,7 +313,7 @@ int main(int argc, char** argv)
         return 1;
     }
     if (options.version) {
-        std::cout << "dead_pixel " << DEAD_PIXEL_VERSION << '\n';
+        std::cout << "deadpixel " << DEADPIXEL_VERSION << '\n';
         return 0;
     }
     if (options.help) {

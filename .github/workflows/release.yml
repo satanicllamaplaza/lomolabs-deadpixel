@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 jobs:
-  release:
+  tarball:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -29,27 +29,96 @@ jobs:
         run: |
           set -euo pipefail
           EXPECTED="${GITHUB_REF_NAME#v}"
-          ACTUAL="$(./build/dead_pixel --version | awk '{print $2}')"
+          ACTUAL="$(./build/deadpixel --version | awk '{print $2}')"
           echo "tag=${EXPECTED} binary=${ACTUAL}"
           test "${ACTUAL}" = "${EXPECTED}"
-          ./build/dead_pixel --help > /dev/null
+          ./build/deadpixel --help > /dev/null
 
-      - name: Package
+      - name: Package tarball
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
-          PKG="dead_pixel-linux-x86_64-v${VERSION}"
+          PKG="deadpixel-linux-x86_64-v${VERSION}"
           mkdir -p "dist/${PKG}"
-          install -m 0755 build/dead_pixel "dist/${PKG}/dead_pixel"
+          install -m 0755 build/deadpixel "dist/${PKG}/deadpixel"
           cp README.md LICENSE AI_DISCLAIMER.md "dist/${PKG}/"
           tar -C dist -czf "${PKG}.tar.gz" "${PKG}"
-          sha256sum "${PKG}.tar.gz" > SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tarball
+          path: deadpixel-linux-x86_64-v*.tar.gz
+          if-no-files-found: error
+
+  deb:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            tag: ubuntu22.04
+          - runner: ubuntu-24.04
+            tag: ubuntu24.04
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake g++ dpkg-dev libopencv-dev libncurses-dev
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Verify version
+        run: |
+          set -euo pipefail
+          EXPECTED="${GITHUB_REF_NAME#v}"
+          ACTUAL="$(./build/deadpixel --version | awk '{print $2}')"
+          test "${ACTUAL}" = "${EXPECTED}"
+
+      - name: Build .deb
+        run: |
+          set -euo pipefail
+          cpack --config build/CPackConfig.cmake -G DEB -B build/pkg
+          DEB="$(find build/pkg -maxdepth 1 -name 'deadpixel_*.deb' -print -quit)"
+          test -n "${DEB}"
+          mkdir -p dist
+          VERSION="${GITHUB_REF_NAME#v}"
+          cp "${DEB}" "dist/deadpixel_${VERSION}_amd64_${{ matrix.tag }}.deb"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb-${{ matrix.tag }}
+          path: dist/*.deb
+          if-no-files-found: error
+
+  publish:
+    needs: [tarball, deb]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum *.tar.gz *.deb > SHA256SUMS)
+          cat dist/SHA256SUMS
 
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "${GITHUB_REF_NAME}" \
-            dead_pixel-linux-x86_64-v*.tar.gz SHA256SUMS \
+            dist/*.tar.gz dist/*.deb dist/SHA256SUMS \
             --title "LomoLabs DeadPixel ${GITHUB_REF_NAME}" \
             --generate-notes

@@ -23,7 +23,7 @@ jobs:
 
       - name: Smoke test
         run: |
-          ./build/dead_pixel --version
-          ./build/dead_pixel --help > /dev/null
-          ./build/dead_pixel --list-filters > /dev/null
-          ./build/dead_pixel --list-themes > /dev/null
+          ./build/deadpixel --version
+          ./build/deadpixel --help > /dev/null
+          ./build/deadpixel --list-filters > /dev/null
+          ./build/deadpixel --list-themes > /dev/null

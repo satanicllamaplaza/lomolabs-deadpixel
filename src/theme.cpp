@@ -83,7 +83,7 @@ std::string normalize(const std::string& name)
     return out;
 }
 
-std::string settings_path()
+std::string settings_path_for(const char* directory)
 {
     const char* xdg = std::getenv("XDG_CONFIG_HOME");
     std::filesystem::path base;
@@ -96,7 +96,12 @@ std::string settings_path()
         }
         base = std::filesystem::path(home) / ".config";
     }
-    return (base / "dead_pixel" / "settings").string();
+    return (base / directory / "settings").string();
+}
+
+std::string settings_path()
+{
+    return settings_path_for("deadpixel");
 }
 } // namespace
 
@@ -138,13 +143,21 @@ const Theme* find(const std::string& name)
 
 std::string load_saved_theme()
 {
-    const std::string path = settings_path();
+    std::string path = settings_path();
     if (path.empty()) {
         return {};
     }
     std::ifstream in(path);
     if (!in) {
-        return {};
+        // Fall back to the pre-1.0 settings directory name.
+        const std::string legacy = settings_path_for("dead_pixel");
+        if (legacy.empty()) {
+            return {};
+        }
+        in.open(legacy);
+        if (!in) {
+            return {};
+        }
     }
     std::string line;
     while (std::getline(in, line)) {
