@@ -9,7 +9,7 @@ find_package(OpenCV REQUIRED COMPONENTS core imgcodecs imgproc)
 set(CURSES_NEED_WIDE TRUE)
 find_package(Curses REQUIRED)
 
-# Embed the splash logo PNG into the binary.
+# Embed the logo PNG into the binary.
 set(DEADPIXEL_LOGO_PNG
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/deadpixel_logo.png")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
