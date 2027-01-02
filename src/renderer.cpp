@@ -597,7 +597,7 @@ void apply_glitch(cv::Mat& image, int strength)
     }
 }
 
-void apply_border(cv::Mat& image, int width)
+void apply_border(cv::Mat& image, int width, int shade)
 {
     const int clamped = std::clamp(width, 0, 20);
     if (clamped <= 0) {
@@ -608,9 +608,12 @@ void apply_border(cv::Mat& image, int width)
     if (border <= 0) {
         return;
     }
+    const int gray = (int)std::lround(
+        std::clamp(shade, 0, 100) * 255.0 / 100.0);
     cv::Mat framed;
     cv::copyMakeBorder(image, framed, border, border, border, border,
-                       cv::BORDER_CONSTANT, cv::Scalar(238, 240, 240));
+                       cv::BORDER_CONSTANT,
+                       cv::Scalar(gray, gray, gray));
     image = framed;
 }
 
@@ -813,7 +816,7 @@ cv::Mat ImageRenderer::render(const transforms::Transform& transform,
             } else if constexpr (std::is_same_v<T, filters::Glitch>) {
                 apply_glitch(working, f.strength);
             } else {
-                apply_border(working, f.width);
+                apply_border(working, f.width, f.shade);
             }
         }, item.filter);
     }

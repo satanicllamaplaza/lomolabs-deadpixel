@@ -170,7 +170,8 @@ struct Glitch
 
 struct Border
 {
-    int width = 5; // 0..20 percent of shorter side
+    int width = 5;   // 0..20 percent of shorter side
+    int shade = 95;  // 0 (black) .. 100 (white)
 };
 
 using Filter = std::variant<
@@ -247,5 +248,16 @@ int filter_value(const Filter& filter);
 int filter_default(const Filter& filter);
 void set_filter_value(Filter& filter, int value);
 void adjust_filter(Filter& filter, int direction, int step = 5);
+
+// Multi-parameter filters (currently Border: width + color shade). Single-param
+// filters simply have count 1 and param 0 is the normal value.
+int filter_param_count(const Filter& filter);
+const char* filter_param_name(const Filter& filter, int param);
+int filter_param_min(const Filter& filter, int param);
+int filter_param_max(const Filter& filter, int param);
+int filter_param_value(const Filter& filter, int param);
+int filter_param_default(const Filter& filter, int param);
+void set_filter_param_value(Filter& filter, int param, int value);
+void adjust_filter_param(Filter& filter, int param, int direction, int step);
 
 } // namespace filters

@@ -90,7 +90,7 @@ Initial filters (each stacks independently, with a display bar and value):
 | chroma ab. | 0–100% | 50% | red/blue radial channel shift |
 | crt | 0–100% | 50% | scanlines + soft vignette |
 | glitch | 0–100% | 50% | deterministic horizontal band shifts |
-| border | 0–20% | 5% | cream frame around the image |
+| border | width 0–20%, color 0–100% | 5%, 95% | frame around the image; indented color row fades black→white |
 
 Startup opens directly into the editor. When no image is given, the Dead
 Pixel logo is shown centered in the preview pane while the image-path prompt
@@ -102,8 +102,9 @@ stays visible in the side-pane title.
 
 ### Controls (vim-style)
 
-- `j` / `k` or down/up — move selection down/up the filter stack
-- `h` / `l` or left/right — decrease/increase selected filter's value (step 5)
+- `j` / `k` or down/up — move selection down/up the filter stack (including
+  indented sub-slider rows such as Border's color)
+- `h` / `l` or left/right — decrease/increase selected slider's value (step 5)
 - `H` / `L` — fine adjustment (step 1)
 - `a` — open the nested add-filter picker in the side pane
   - `j` / `k` or down/up — move through categories or filters
@@ -196,11 +197,11 @@ marker when icons are on).
 Optional Nerd Font glyphs are off by default. Turn them on with
 `:icons on` or `--icons on`; the choice is saved in the same settings file.
 When enabled, the add-filter category list gets category icons, filter rows
-use check/cross state markers instead of `+`/`x`, disabled filters are dimmed
-with a red cross marker, and the open-image/file picker shows folder and image
-icons next to candidates. When off, everything falls back to the plain text
-markers. You need a Nerd Font patched font configured in your terminal for the
-glyphs to render.
+use a green check / red cross state marker instead of `+`/`x`, disabled
+filters are dimmed with a red cross marker, and the open-image/file picker
+shows folder and image icons next to candidates. When off, everything falls
+back to the plain text markers. You need a Nerd Font patched font configured in
+your terminal for the glyphs to render.
 
 ### Saving and the Save-as guide
 
@@ -266,7 +267,9 @@ grayscale 80
 - First meaningful line must be `deadpixel_recipe 1` (legacy
   `dead_pixel_recipe 1` headers are still accepted when loading).
 - One filter per line: `<filter name> <value>` in stack order. Prefix with
-  `- ` to keep the entry disabled.
+  `- ` to keep the entry disabled. Multi-parameter filters (currently
+  `border <width> <color>`, e.g. `border 5 95`) list their values in order;
+  legacy `border <width>` lines still load with the default color.
 - Filter names are the lowercase names shown in the add-filter menu
   (`--list-filters` prints them all).
 - Values must be within each filter's range; blank lines and `#` comments are
@@ -378,8 +381,9 @@ image-path prompt in the Details box. Type a relative or absolute path
 (`Enter` opens, `Esc` quits; invalid paths keep the prompt with an error).
 `Tab` completes paths and only offers directories plus supported image files
 (`.png .jpg .jpeg .webp .bmp .tif .tiff`); the first `Tab` lists all matches
-and highlights the first, further `Tab` presses cycle the highlight, and
-`Enter` opens the highlighted match.
+and highlights the first, further `Tab` presses cycle the highlight
+(`Ctrl-n`/`Ctrl-p` also move next/previous), and `Enter` or `Ctrl-y` opens the
+highlighted match.
 
 ## Troubleshooting
 

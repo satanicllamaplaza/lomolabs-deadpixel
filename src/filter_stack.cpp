@@ -356,7 +356,7 @@ const char* filter_description(const Filter& filter)
         case FilterKind::Glitch:
             return "Deterministic horizontal band glitches.";
         case FilterKind::Border:
-            return "Adds a cream frame around the image.";
+            return "Adds a frame; the color row sets black to white.";
     }
     return "";
 }
@@ -388,6 +388,100 @@ int filter_value(const Filter& filter)
 int filter_default(const Filter& filter)
 {
     return filter_value(make_filter(kind_of(filter)));
+}
+
+int filter_param_count(const Filter& filter)
+{
+    return std::visit([](const auto& f) {
+        using T = std::decay_t<decltype(f)>;
+        return std::is_same_v<T, Border> ? 2 : 1;
+    }, filter);
+}
+
+const char* filter_param_name(const Filter& filter, int param)
+{
+    return std::visit([param](const auto& f) {
+        using T = std::decay_t<decltype(f)>;
+        if constexpr (std::is_same_v<T, Border>) {
+            return param == 0 ? "width" : "color";
+        } else {
+            (void)param;
+            return "";
+        }
+    }, filter);
+}
+
+int filter_param_min(const Filter& filter, int param)
+{
+    return std::visit([param](const auto& f) {
+        using T = std::decay_t<decltype(f)>;
+        if constexpr (std::is_same_v<T, Border>) {
+            return 0;
+        } else {
+            (void)param;
+            return min_of<T>();
+        }
+    }, filter);
+}
+
+int filter_param_max(const Filter& filter, int param)
+{
+    return std::visit([param](const auto& f) {
+        using T = std::decay_t<decltype(f)>;
+        if constexpr (std::is_same_v<T, Border>) {
+            return param == 0 ? 20 : 100;
+        } else {
+            (void)param;
+            return max_of<T>();
+        }
+    }, filter);
+}
+
+int filter_param_value(const Filter& filter, int param)
+{
+    return std::visit([param](const auto& f) {
+        using T = std::decay_t<decltype(f)>;
+        if constexpr (std::is_same_v<T, Border>) {
+            return param == 0 ? f.width : f.shade;
+        } else {
+            (void)param;
+            return value_of(f);
+        }
+    }, filter);
+}
+
+int filter_param_default(const Filter& filter, int param)
+{
+    if (kind_of(filter) == FilterKind::Border) {
+        return param == 0 ? 5 : 95;
+    }
+    return filter_value(make_filter(kind_of(filter)));
+}
+
+void set_filter_param_value(Filter& filter, int param, int value)
+{
+    std::visit([param, value](auto& f) {
+        using T = std::decay_t<decltype(f)>;
+        if constexpr (std::is_same_v<T, Border>) {
+            if (param == 0) {
+                f.width = std::clamp(value, 0, 20);
+            } else {
+                f.shade = std::clamp(value, 0, 100);
+            }
+        } else {
+            (void)param;
+            value_of(f) =
+                std::clamp(value, min_of<T>(), max_of<T>());
+        }
+    }, filter);
+}
+
+void adjust_filter_param(Filter& filter, int param, int direction,
+                         int step)
+{
+    const int next =
+        filter_param_value(filter, param) + direction * step;
+    set_filter_param_value(filter, param, next);
 }
 
 void set_filter_value(Filter& filter, int value)

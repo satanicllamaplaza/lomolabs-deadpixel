@@ -67,8 +67,12 @@ std::string serialize(const filters::FilterStack& stack)
         if (!entry.enabled) {
             out << "- ";
         }
-        out << filters::filter_name(entry.filter) << ' '
-            << filters::filter_value(entry.filter) << '\n';
+        out << filters::filter_name(entry.filter);
+        const int params = filters::filter_param_count(entry.filter);
+        for (int param = 0; param < params; ++param) {
+            out << ' ' << filters::filter_param_value(entry.filter, param);
+        }
+        out << '\n';
     }
     return out.str();
 }
@@ -108,38 +112,100 @@ bool parse(const std::string& text, filters::FilterStack& stack,
             enabled = false;
             body = trim(body.substr(1));
         }
-        const size_t split = body.find_last_of(" \t");
-        if (split == std::string::npos) {
+        std::vector<std::string> tokens;
+        {
+            std::istringstream token_stream(body);
+            std::string token;
+            while (token_stream >> token) {
+                tokens.push_back(token);
+            }
+        }
+        if (tokens.size() < 2) {
             error = "Line " + std::to_string(line_number) +
                     ": expected '<filter> <value>'";
             return false;
         }
-        const std::string name = trim(body.substr(0, split));
-        const std::string value_text = trim(body.substr(split + 1));
 
-        filters::FilterKind kind;
-        if (!kind_from_name(name, kind)) {
-            error = "Line " + std::to_string(line_number) +
-                    ": unknown filter '" + name + "'";
-            return false;
+        bool matched = false;
+        filters::FilterKind kind = filters::FilterKind::Border;
+        std::string name;
+        std::vector<int> values;
+        const int max_name_tokens =
+            std::min(2, static_cast<int>(tokens.size()) - 1);
+        for (int name_tokens = max_name_tokens; name_tokens >= 1;
+             --name_tokens) {
+            std::string candidate;
+            for (int i = 0; i < name_tokens; ++i) {
+                if (i > 0) {
+                    candidate += ' ';
+                }
+                candidate += tokens[static_cast<size_t>(i)];
+            }
+            filters::FilterKind candidate_kind;
+            if (!kind_from_name(candidate, candidate_kind)) {
+                continue;
+            }
+            const filters::Filter sample = filters::make_filter(candidate_kind);
+            const int expected_params = filters::filter_param_count(sample);
+            const int provided =
+                static_cast<int>(tokens.size()) - name_tokens;
+            if (candidate_kind == filters::FilterKind::Border) {
+                if (provided < 1 || provided > expected_params) {
+                    continue;
+                }
+            } else if (provided != expected_params) {
+                continue;
+            }
+            std::vector<int> parsed_values;
+            bool values_ok = true;
+            for (int i = name_tokens;
+                 i < static_cast<int>(tokens.size()); ++i) {
+                int value = 0;
+                if (!parse_int(tokens[static_cast<size_t>(i)], value)) {
+                    values_ok = false;
+                    break;
+                }
+                parsed_values.push_back(value);
+            }
+            if (!values_ok) {
+                continue;
+            }
+            kind = candidate_kind;
+            name = candidate;
+            values = parsed_values;
+            matched = true;
+            break;
         }
-        int value = 0;
-        if (!parse_int(value_text, value)) {
-            error = "Line " + std::to_string(line_number) +
-                    ": invalid value '" + value_text + "'";
+        if (!matched) {
+            const size_t split = body.find_last_of(" \t");
+            const std::string maybe_name =
+                split == std::string::npos ? body : trim(body.substr(0, split));
+            filters::FilterKind ignored;
+            if (!kind_from_name(maybe_name, ignored)) {
+                error = "Line " + std::to_string(line_number) +
+                        ": unknown filter '" + maybe_name + "'";
+            } else {
+                error = "Line " + std::to_string(line_number) +
+                        ": invalid value for '" + maybe_name + "'";
+            }
             return false;
         }
         filters::Filter filter = filters::make_filter(kind);
-        const int minimum = filters::filter_min(filter);
-        const int maximum = filters::filter_max(filter);
-        if (value < minimum || value > maximum) {
-            error = "Line " + std::to_string(line_number) + ": " + name +
-                    " must be in [" + std::to_string(minimum) + ", " +
-                    std::to_string(maximum) + "] (got " +
-                    std::to_string(value) + ")";
-            return false;
+        for (int param = 0; param < static_cast<int>(values.size());
+             ++param) {
+            const int value = values[static_cast<size_t>(param)];
+            const int minimum = filters::filter_param_min(filter, param);
+            const int maximum = filters::filter_param_max(filter, param);
+            if (value < minimum || value > maximum) {
+                error = "Line " + std::to_string(line_number) + ": " + name +
+                        " parameter " + std::to_string(param + 1) + " must be in [" +
+                        std::to_string(minimum) + ", " +
+                        std::to_string(maximum) + "] (got " +
+                        std::to_string(value) + ")";
+                return false;
+            }
+            filters::set_filter_param_value(filter, param, value);
         }
-        filters::set_filter_value(filter, value);
         parsed.push_back(filters::FilterEntry{filter, enabled});
     }
 
