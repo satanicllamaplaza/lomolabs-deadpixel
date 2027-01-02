@@ -430,6 +430,43 @@ void draw_filter_param_row(int row, int index, int param,
 {
     const filters::Filter& filter = entry.filter;
     const int value = filters::filter_param_value(filter, param);
+    if (param == 2) {
+        char side_body[96];
+        std::snprintf(side_body, sizeof(side_body), "     %-9s ",
+                      filters::filter_param_name(filter, 2));
+        const std::string side_text =
+            std::string("  ") + filters::border_side_name(value);
+        const int cols = 17 + (int)side_text.size();
+        if (selected) {
+            const int attr = selected_row_attr();
+            wattron(side_win, attr);
+            wmove(side_win, row, 1);
+            waddch(side_win, ' ');
+            waddch(side_win, ' ');
+            waddstr(side_win, side_body);
+            waddstr(side_win, side_text.c_str());
+            for (int i = cols; i < inner; ++i) {
+                waddch(side_win, ' ');
+            }
+            wattroff(side_win, attr);
+            return;
+        }
+        const bool muted = !entry.enabled;
+        const int muted_attr =
+            colors_enabled ? (COLOR_PAIR(PAIR_MUTED) | A_DIM) : A_DIM;
+        wmove(side_win, row, 1);
+        if (muted) {
+            wattron(side_win, muted_attr);
+        }
+        waddch(side_win, ' ');
+        waddch(side_win, ' ');
+        waddstr(side_win, side_body);
+        waddstr(side_win, side_text.c_str());
+        if (muted) {
+            wattroff(side_win, muted_attr);
+        }
+        return;
+    }
     const int minimum = filters::filter_param_min(filter, param);
     const int maximum = filters::filter_param_max(filter, param);
     const double fraction = maximum > minimum
@@ -819,17 +856,34 @@ void draw_details_box(const Editor& editor, const PictureInfo& info)
             label += ' ';
             label += filters::filter_param_name(*selected, param);
         }
-        std::snprintf(line, sizeof(line), "Filter %d/%d: %s %d%%%s",
-                      editor.selected() + 1, editor.size(), label.c_str(),
-                      filters::filter_param_value(*selected, param),
-                      editor.selected_enabled() ? "" : " [off]");
+        const bool side_param =
+            std::string(filters::filter_param_name(*selected, param)) ==
+            "side";
+        if (side_param) {
+            std::snprintf(
+                line, sizeof(line), "Filter %d/%d: %s %s%s",
+                editor.selected() + 1, editor.size(), label.c_str(),
+                filters::border_side_name(
+                    filters::filter_param_value(*selected, param)),
+                editor.selected_enabled() ? "" : " [off]");
+        } else {
+            std::snprintf(line, sizeof(line), "Filter %d/%d: %s %d%%%s",
+                          editor.selected() + 1, editor.size(), label.c_str(),
+                          filters::filter_param_value(*selected, param),
+                          editor.selected_enabled() ? "" : " [off]");
+        }
         draw_line(details_win, 3, line);
         draw_line(details_win, 4, filters::filter_description(*selected));
-        std::snprintf(line, sizeof(line), "Range %d..%d, default %d",
-                      filters::filter_param_min(*selected, param),
-                      filters::filter_param_max(*selected, param),
-                      filters::filter_param_default(*selected, param));
-        draw_line(details_win, 5, line);
+        if (side_param) {
+            draw_line(details_win, 5,
+                      "Sides: all, bottom, left, top, right (default all)");
+        } else {
+            std::snprintf(line, sizeof(line), "Range %d..%d, default %d",
+                          filters::filter_param_min(*selected, param),
+                          filters::filter_param_max(*selected, param),
+                          filters::filter_param_default(*selected, param));
+            draw_line(details_win, 5, line);
+        }
     } else if (editor.empty()) {
         draw_line(details_win, 3, "No filter selected");
         draw_line(details_win, 4, "Press a to add a filter.");

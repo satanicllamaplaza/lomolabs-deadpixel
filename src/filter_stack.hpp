@@ -172,7 +172,10 @@ struct Border
 {
     int width = 5;   // 0..20 percent of shorter side
     int shade = 95;  // 0 (black) .. 100 (white)
+    int side = 0;    // 0 all, 1 bottom, 2 left, 3 top, 4 right
 };
+
+const char* border_side_name(int side);
 
 using Filter = std::variant<
     RedGain, GreenGain, BlueGain, Brightness, Contrast, Saturation, Temperature,

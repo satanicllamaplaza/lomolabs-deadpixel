@@ -70,7 +70,14 @@ std::string serialize(const filters::FilterStack& stack)
         out << filters::filter_name(entry.filter);
         const int params = filters::filter_param_count(entry.filter);
         for (int param = 0; param < params; ++param) {
-            out << ' ' << filters::filter_param_value(entry.filter, param);
+            const int value =
+                filters::filter_param_value(entry.filter, param);
+            if (std::string(filters::filter_param_name(entry.filter,
+                                                       param)) == "side") {
+                out << ' ' << filters::border_side_name(value);
+            } else {
+                out << ' ' << value;
+            }
         }
         out << '\n';
     }
@@ -160,8 +167,27 @@ bool parse(const std::string& text, filters::FilterStack& stack,
             bool values_ok = true;
             for (int i = name_tokens;
                  i < static_cast<int>(tokens.size()); ++i) {
+                const int param_index = i - name_tokens;
                 int value = 0;
-                if (!parse_int(tokens[static_cast<size_t>(i)], value)) {
+                if (candidate_kind == filters::FilterKind::Border &&
+                    param_index == 2) {
+                    const std::string token =
+                        lowercase(trim(tokens[static_cast<size_t>(i)]));
+                    bool found = false;
+                    for (int side = 0; side <= 4; ++side) {
+                        if (lowercase(filters::border_side_name(side)) ==
+                            token) {
+                            value = side;
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (!found) {
+                        values_ok = false;
+                        break;
+                    }
+                } else if (!parse_int(tokens[static_cast<size_t>(i)],
+                                      value)) {
                     values_ok = false;
                     break;
                 }

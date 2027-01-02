@@ -356,7 +356,7 @@ const char* filter_description(const Filter& filter)
         case FilterKind::Glitch:
             return "Deterministic horizontal band glitches.";
         case FilterKind::Border:
-            return "Adds a frame; the shade row sets black to white.";
+            return "Adds a frame; shade sets black to white, side picks all/bottom/left/top/right.";
     }
     return "";
 }
@@ -390,11 +390,22 @@ int filter_default(const Filter& filter)
     return filter_value(make_filter(kind_of(filter)));
 }
 
+const char* border_side_name(int side)
+{
+    switch (std::clamp(side, 0, 4)) {
+        case 0: return "all";
+        case 1: return "bottom";
+        case 2: return "left";
+        case 3: return "top";
+        default: return "right";
+    }
+}
+
 int filter_param_count(const Filter& filter)
 {
     return std::visit([](const auto& f) {
         using T = std::decay_t<decltype(f)>;
-        return std::is_same_v<T, Border> ? 2 : 1;
+        return std::is_same_v<T, Border> ? 3 : 1;
     }, filter);
 }
 
@@ -403,7 +414,13 @@ const char* filter_param_name(const Filter& filter, int param)
     return std::visit([param](const auto& f) {
         using T = std::decay_t<decltype(f)>;
         if constexpr (std::is_same_v<T, Border>) {
-            return param == 0 ? "width" : "shade";
+            if (param == 0) {
+                return "width";
+            }
+            if (param == 1) {
+                return "shade";
+            }
+            return "side";
         } else {
             (void)param;
             return "";
@@ -416,6 +433,7 @@ int filter_param_min(const Filter& filter, int param)
     return std::visit([param](const auto& f) {
         using T = std::decay_t<decltype(f)>;
         if constexpr (std::is_same_v<T, Border>) {
+            (void)param;
             return 0;
         } else {
             (void)param;
@@ -429,7 +447,13 @@ int filter_param_max(const Filter& filter, int param)
     return std::visit([param](const auto& f) {
         using T = std::decay_t<decltype(f)>;
         if constexpr (std::is_same_v<T, Border>) {
-            return param == 0 ? 20 : 100;
+            if (param == 0) {
+                return 20;
+            }
+            if (param == 1) {
+                return 100;
+            }
+            return 4;
         } else {
             (void)param;
             return max_of<T>();
@@ -442,7 +466,13 @@ int filter_param_value(const Filter& filter, int param)
     return std::visit([param](const auto& f) {
         using T = std::decay_t<decltype(f)>;
         if constexpr (std::is_same_v<T, Border>) {
-            return param == 0 ? f.width : f.shade;
+            if (param == 0) {
+                return f.width;
+            }
+            if (param == 1) {
+                return f.shade;
+            }
+            return f.side;
         } else {
             (void)param;
             return value_of(f);
@@ -453,7 +483,13 @@ int filter_param_value(const Filter& filter, int param)
 int filter_param_default(const Filter& filter, int param)
 {
     if (kind_of(filter) == FilterKind::Border) {
-        return param == 0 ? 5 : 95;
+        if (param == 0) {
+            return 5;
+        }
+        if (param == 1) {
+            return 95;
+        }
+        return 0;
     }
     return filter_value(make_filter(kind_of(filter)));
 }
@@ -465,8 +501,10 @@ void set_filter_param_value(Filter& filter, int param, int value)
         if constexpr (std::is_same_v<T, Border>) {
             if (param == 0) {
                 f.width = std::clamp(value, 0, 20);
-            } else {
+            } else if (param == 1) {
                 f.shade = std::clamp(value, 0, 100);
+            } else {
+                f.side = std::clamp(value, 0, 4);
             }
         } else {
             (void)param;
@@ -479,6 +517,14 @@ void set_filter_param_value(Filter& filter, int param, int value)
 void adjust_filter_param(Filter& filter, int param, int direction,
                          int step)
 {
+    if (kind_of(filter) == FilterKind::Border && param == 2) {
+        const int next =
+            (filter_param_value(filter, param) + (direction < 0 ? -1 : 1) +
+             5) %
+            5;
+        set_filter_param_value(filter, param, next);
+        return;
+    }
     const int next =
         filter_param_value(filter, param) + direction * step;
     set_filter_param_value(filter, param, next);
