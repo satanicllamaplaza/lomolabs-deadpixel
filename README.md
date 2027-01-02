@@ -375,6 +375,12 @@ and highlights the first, further `Tab` presses cycle the highlight, and
 - **Theme choice isn't remembered:** check that `$XDG_CONFIG_HOME` (or
   `~/.config`) is writable; settings live in `deadpixel/settings`.
 
+## Contributing
+
+Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for the
+fork/branch/PR workflow, build and test steps, and code notes. Issue and pull
+request templates live in `.github/`.
+
 ## License
 
 LomoLabs DeadPixel is licensed under **GPL-3.0-or-later**. See
