@@ -13,7 +13,7 @@ protocol. Part of the Lomo Labs family (with Film Roll).
 - Image work: OpenCV (`core`, `imgcodecs`, `imgproc`)
 - Terminal UI: ncurses + Kitty graphics protocol
 - License: **GPL-3.0-or-later** (see [LICENSE](LICENSE))
-- Version: **1.1.0**
+- Version: **1.1.1**
 
 ## Quick start
 
@@ -36,7 +36,7 @@ tarballs and `.deb` packages are attached to
 The `.deb` installs `/usr/bin/deadpixel` directly into `PATH`:
 
 ```sh
-sudo apt install ./deadpixel_1.1.0_amd64_ubuntu24.04.deb   # or ubuntu22.04
+sudo apt install ./deadpixel_1.1.1_amd64_ubuntu24.04.deb   # or ubuntu22.04
 deadpixel path/to/photo.jpg
 ```
 
