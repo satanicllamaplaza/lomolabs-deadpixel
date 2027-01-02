@@ -90,7 +90,7 @@ Initial filters (each stacks independently, with a display bar and value):
 | chroma ab. | 0–100% | 50% | red/blue radial channel shift |
 | crt | 0–100% | 50% | scanlines + soft vignette |
 | glitch | 0–100% | 50% | deterministic horizontal band shifts |
-| border | width 0–20%, color 0–100% | 5%, 95% | frame around the image; indented color row fades black→white |
+| border | width 0–20%, shade 0–100% | 5%, 95% | frame around the image; indented shade row fades black→white |
 
 Startup opens directly into the editor. When no image is given, the Dead
 Pixel logo is shown centered in the preview pane while the image-path prompt
@@ -103,7 +103,7 @@ stays visible in the side-pane title.
 ### Controls (vim-style)
 
 - `j` / `k` or down/up — move selection down/up the filter stack (including
-  indented sub-slider rows such as Border's color)
+  indented sub-slider rows such as Border's shade)
 - `h` / `l` or left/right — decrease/increase selected slider's value (step 5)
 - `H` / `L` — fine adjustment (step 1)
 - `a` — open the nested add-filter picker in the side pane
@@ -268,8 +268,8 @@ grayscale 80
   `dead_pixel_recipe 1` headers are still accepted when loading).
 - One filter per line: `<filter name> <value>` in stack order. Prefix with
   `- ` to keep the entry disabled. Multi-parameter filters (currently
-  `border <width> <color>`, e.g. `border 5 95`) list their values in order;
-  legacy `border <width>` lines still load with the default color.
+  `border <width> <shade>`, e.g. `border 5 95`) list their values in order;
+  legacy `border <width>` lines still load with the default shade.
 - Filter names are the lowercase names shown in the add-filter menu
   (`--list-filters` prints them all).
 - Values must be within each filter's range; blank lines and `#` comments are

@@ -356,7 +356,7 @@ const char* filter_description(const Filter& filter)
         case FilterKind::Glitch:
             return "Deterministic horizontal band glitches.";
         case FilterKind::Border:
-            return "Adds a frame; the color row sets black to white.";
+            return "Adds a frame; the shade row sets black to white.";
     }
     return "";
 }
@@ -403,7 +403,7 @@ const char* filter_param_name(const Filter& filter, int param)
     return std::visit([param](const auto& f) {
         using T = std::decay_t<decltype(f)>;
         if constexpr (std::is_same_v<T, Border>) {
-            return param == 0 ? "width" : "color";
+            return param == 0 ? "width" : "shade";
         } else {
             (void)param;
             return "";
