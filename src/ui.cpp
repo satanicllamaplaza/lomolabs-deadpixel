@@ -503,7 +503,8 @@ void draw_filter_param_row(int row, int index, int param,
         }
         return;
     }
-    if (param == 2) {
+    if (param == 2 &&
+        std::string(filters::filter_param_name(filter, param)) == "side") {
         char side_body[96];
         std::snprintf(side_body, sizeof(side_body), "    %-10s ",
                       filters::filter_param_name(filter, 2));
