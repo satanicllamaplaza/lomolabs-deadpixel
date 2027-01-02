@@ -1,6 +1,7 @@
 #include "ui.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <clocale>
 #include <cmath>
 #include <cstdio>
@@ -609,7 +610,7 @@ void draw_side_pane(const Editor& editor)
     wrefresh(side_win);
 }
 
-void draw_keys_box()
+void draw_keys_box(bool open_prompt = false)
 {
     if (keys_win == nullptr) {
         return;
@@ -617,11 +618,19 @@ void draw_keys_box()
     werase(keys_win);
     box(keys_win, 0, 0);
     mvwprintw(keys_win, 0, 2, " Keys ");
-    draw_line(keys_win, 1, " j/k select  h/l adjust  H/L fine");
-    draw_line(keys_win, 2, " a add  d delete  y yank  p/P paste");
-    draw_line(keys_win, 3, " J/K move  x toggle  u/C-r undo/redo");
-    draw_line(keys_win, 4, " s/S save  c crop  X bypass  r reset");
-    draw_line(keys_win, 5, " : command  ? help  q quit");
+    if (open_prompt) {
+        draw_line(keys_win, 1, " Enter open   Tab complete / cycle");
+        draw_line(keys_win, 2, " Esc quit");
+        draw_line(keys_win, 3, " Accepted: .png .jpg .jpeg .webp");
+        draw_line(keys_win, 4, "           .bmp .tif .tiff");
+        draw_line(keys_win, 5, " Directories can be entered too.");
+    } else {
+        draw_line(keys_win, 1, " j/k select  h/l adjust  H/L fine");
+        draw_line(keys_win, 2, " a add  d delete  y yank  p/P paste");
+        draw_line(keys_win, 3, " J/K move  x toggle  u/C-r undo/redo");
+        draw_line(keys_win, 4, " s/S save  c crop  X bypass  r reset");
+        draw_line(keys_win, 5, " : command  ? help  q quit");
+    }
     wrefresh(keys_win);
 }
 
@@ -1031,72 +1040,126 @@ bool ui_is_resize_key(int key)
 
 namespace
 {
-bool is_directory_path(const std::filesystem::path& path)
+struct PathMatch
 {
-    std::error_code ec;
-    return std::filesystem::is_directory(path, ec);
+    std::string name;
+    bool is_dir = false;
+};
+
+struct PathMatches
+{
+    std::string dir_part;
+    std::string prefix;
+    std::vector<PathMatch> entries;
+};
+
+bool is_supported_image_path(const std::filesystem::path& path)
+{
+    static const char* const EXTENSIONS[] = {
+        ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff",
+    };
+    std::string extension = path.extension().string();
+    std::transform(extension.begin(), extension.end(), extension.begin(),
+                   [](unsigned char c) { return (char)std::tolower(c); });
+    for (const char* accepted : EXTENSIONS) {
+        if (extension == accepted) {
+            return true;
+        }
+    }
+    return false;
 }
 
-// Completes the longest common prefix of matching paths from the filesystem.
-// Directories get a trailing '/'. When several entries share a prefix, they
-// are listed in hint and the buffer is extended only to the common prefix.
-void complete_path_buffer(std::string& buffer, std::string& hint)
+// Collects matching entries for the path in buffer. Returns false and fills
+// message when the directory cannot be listed or there are no matches.
+bool collect_path_matches(const std::string& buffer, bool images_only,
+                          PathMatches& out, std::string& message)
 {
-    hint.clear();
+    message.clear();
+    out = PathMatches{};
     const size_t slash = buffer.find_last_of('/');
-    const std::string dir_part =
+    out.dir_part =
         slash == std::string::npos ? std::string() : buffer.substr(0, slash + 1);
-    const std::string prefix =
+    out.prefix =
         slash == std::string::npos ? buffer : buffer.substr(slash + 1);
-    const std::string search_dir = dir_part.empty() ? "." : dir_part;
+    const std::string search_dir = out.dir_part.empty() ? "." : out.dir_part;
 
     std::error_code ec;
     std::filesystem::directory_iterator it(search_dir, ec);
     if (ec) {
-        hint = "Cannot list directory: " + search_dir;
-        return;
+        message = "Cannot list directory: " + search_dir;
+        return false;
     }
-    std::vector<std::string> matches;
     for (const std::filesystem::directory_entry& entry : it) {
         const std::string name = entry.path().filename().string();
         if (name.empty()) {
             continue;
         }
-        if (name[0] == '.' && (prefix.empty() || prefix[0] != '.')) {
+        if (name[0] == '.' && (out.prefix.empty() || out.prefix[0] != '.')) {
             continue;
         }
-        if (name.compare(0, prefix.size(), prefix) == 0) {
-            matches.push_back(name);
+        if (name.compare(0, out.prefix.size(), out.prefix) != 0) {
+            continue;
         }
+        std::error_code entry_ec;
+        const bool is_dir = entry.is_directory(entry_ec);
+        if (images_only && !is_dir && !is_supported_image_path(entry.path())) {
+            continue;
+        }
+        out.entries.push_back(PathMatch{name, is_dir});
     }
-    if (matches.empty()) {
-        hint = "No matches";
-        return;
+    if (out.entries.empty()) {
+        message = "No matches";
+        return false;
     }
-    std::sort(matches.begin(), matches.end());
-    std::string common = matches.front();
-    for (const std::string& name : matches) {
+    std::sort(out.entries.begin(), out.entries.end(),
+              [](const PathMatch& a, const PathMatch& b) {
+                  return a.name < b.name;
+              });
+    return true;
+}
+
+std::string common_prefix(const std::vector<PathMatch>& entries)
+{
+    std::string common = entries.front().name;
+    for (const PathMatch& entry : entries) {
         size_t i = 0;
-        while (i < common.size() && i < name.size() &&
-               common[i] == name[i]) {
+        while (i < common.size() && i < entry.name.size() &&
+               common[i] == entry.name[i]) {
             ++i;
         }
         common.resize(i);
     }
-    std::string completed = common;
-    if (matches.size() == 1 &&
-        is_directory_path((std::filesystem::path(search_dir) / common))) {
+    return common;
+}
+
+// Completes the longest common prefix of matching paths from the filesystem.
+// Directories get a trailing '/'. When several entries share a prefix, they
+// are listed in hint and the buffer is extended only to the common prefix.
+// When images_only is set, non-directory entries must have a supported image
+// extension.
+void complete_path_buffer(std::string& buffer, std::string& hint,
+                          bool images_only = false)
+{
+    hint.clear();
+    PathMatches matches;
+    std::string message;
+    if (!collect_path_matches(buffer, images_only, matches, message)) {
+        hint = message;
+        return;
+    }
+    std::string completed = common_prefix(matches.entries);
+    if (matches.entries.size() == 1 && matches.entries.front().is_dir) {
         completed.push_back('/');
     }
-    buffer = dir_part + completed;
-    if (matches.size() > 1) {
+    buffer = matches.dir_part + completed;
+    if (matches.entries.size() > 1) {
         std::string listing = "Tab:";
-        for (const std::string& name : matches) {
-            if (listing.size() + name.size() + 1 > 180) {
+        for (const PathMatch& entry : matches.entries) {
+            if (listing.size() + entry.name.size() + 1 > 180) {
                 listing += " ...";
                 break;
             }
-            listing += " " + name;
+            listing += " " + entry.name;
         }
         hint = listing;
     }
@@ -1123,7 +1186,8 @@ void complete_command_path(std::string& buffer, std::string& hint)
                                     ? std::string()
                                     : rest.substr(lead_count);
         std::string local_hint;
-        complete_path_buffer(candidate, local_hint);
+        const bool images_only = std::strcmp(prefix, "open ") == 0;
+        complete_path_buffer(candidate, local_hint, images_only);
         buffer = std::string(prefix) + lead + candidate;
         hint = local_hint;
         return;
@@ -1211,16 +1275,64 @@ bool ui_prompt_save_path(std::string& path, const std::string& extension)
     return true;
 }
 
-bool ui_prompt_open_path(std::string& path, const std::string& error)
+namespace
+{
+bool run_open_path_prompt(std::string& path, const std::string& error,
+                          const std::string& initial_path,
+                          bool activate_completion)
 {
     if (details_win == nullptr) {
         return false;
     }
     const int menu_attr =
         colors_enabled ? COLOR_PAIR(PAIR_COMMAND) : A_NORMAL;
-    std::string buffer;
-    std::string completion_hint;
+    const int candidate_attr =
+        colors_enabled ? COLOR_PAIR(PAIR_FILTER) : A_BOLD;
+    std::string buffer = initial_path;
     std::string shown_error = error;
+    std::string completion_note;
+    std::vector<PathMatch> completion_entries;
+    std::string completion_dir;
+    int completion_index = -1;
+    int completion_scroll = 0;
+
+    auto handle_tab = [&]() {
+        shown_error.clear();
+        if (completion_index >= 0 && !completion_entries.empty()) {
+            completion_index =
+                (completion_index + 1) %
+                (int)completion_entries.size();
+            completion_note.clear();
+            return;
+        }
+        completion_note.clear();
+        PathMatches matches;
+        std::string message;
+        if (!collect_path_matches(buffer, true, matches, message)) {
+            completion_entries.clear();
+            completion_index = -1;
+            completion_scroll = 0;
+            completion_note = message;
+        } else if (matches.entries.size() == 1) {
+            const PathMatch& match = matches.entries.front();
+            buffer = matches.dir_part + match.name +
+                     (match.is_dir ? "/" : "");
+            completion_entries.clear();
+            completion_index = -1;
+            completion_scroll = 0;
+        } else {
+            buffer = matches.dir_part + common_prefix(matches.entries);
+            completion_dir = matches.dir_part;
+            completion_entries = matches.entries;
+            completion_index = 0;
+            completion_scroll = 0;
+        }
+    };
+
+    draw_keys_box(true);
+    if (activate_completion) {
+        handle_tab();
+    }
     curs_set(1);
     while (true) {
         werase(details_win);
@@ -1239,19 +1351,57 @@ bool ui_prompt_open_path(std::string& path, const std::string& error)
             shown = shown.substr(shown.size() - (size_t)avail);
         }
         mvwaddnstr(details_win, 1, 1, (label + shown).c_str(), inner);
+        std::string status_line = "Type a relative or absolute path.";
         if (!shown_error.empty()) {
-            draw_line(details_win, 2, "Error: " + shown_error);
-        } else if (!completion_hint.empty()) {
-            draw_line(details_win, 2, completion_hint);
+            status_line = "Error: " + shown_error;
+        } else if (!completion_note.empty()) {
+            status_line = completion_note;
+        } else if (completion_index >= 0 && !completion_entries.empty()) {
+            char status[64];
+            std::snprintf(status, sizeof(status), "Tab: %d/%d  Enter selects",
+                          completion_index + 1,
+                          (int)completion_entries.size());
+            status_line = status;
         }
-        draw_line(details_win, 3,
-                  "Enter opens. Tab completes paths. Esc quits.");
-        draw_line(details_win, 4,
-                  "Relative paths use this folder; absolute paths start with /.");
-        draw_line(details_win, 5,
-                  "PNG, JPEG, WebP, BMP, TIFF (any image OpenCV can read).");
-        draw_line(details_win, 6, "Type a path and press Enter.");
+        draw_line(details_win, 2, status_line);
         wattroff(details_win, colors_enabled ? menu_attr : A_BOLD);
+
+        if (completion_index >= 0 && !completion_entries.empty()) {
+            const int list_top = 3;
+            const int list_rows =
+                std::max(0, getmaxy(details_win) - 1 - list_top);
+            if (completion_index < completion_scroll) {
+                completion_scroll = completion_index;
+            }
+            if (list_rows > 0 &&
+                completion_index >= completion_scroll + list_rows) {
+                completion_scroll = completion_index - list_rows + 1;
+            }
+            completion_scroll =
+                std::clamp(completion_scroll, 0,
+                           std::max(0, (int)completion_entries.size() -
+                                           list_rows));
+            for (int row = 0; row < list_rows; ++row) {
+                const int index = completion_scroll + row;
+                if (index >= (int)completion_entries.size()) {
+                    break;
+                }
+                const PathMatch& match = completion_entries[(size_t)index];
+                const bool selected = index == completion_index;
+                std::string text = std::string(selected ? "> " : "  ") +
+                                   match.name + (match.is_dir ? "/" : "");
+                if ((int)text.size() < inner) {
+                    text.append((size_t)(inner - (int)text.size()), ' ');
+                }
+                const int row_attr =
+                    selected ? selected_row_attr() : candidate_attr;
+                wattron(details_win, row_attr);
+                mvwaddnstr(details_win, list_top + row, 1, text.c_str(),
+                           inner);
+                wattroff(details_win, row_attr);
+            }
+        }
+
         const int col = std::min(1 + (int)label.size() + (int)shown.size(),
                                  getmaxx(details_win) - 2);
         wmove(details_win, 1, std::max(1, col));
@@ -1259,7 +1409,21 @@ bool ui_prompt_open_path(std::string& path, const std::string& error)
 
         const int ch = getch();
         if (ch == '\n' || ch == '\r' || ch == KEY_ENTER) {
-            if (buffer.empty()) {
+            if (completion_index >= 0 &&
+                completion_index < (int)completion_entries.size()) {
+                const PathMatch& match =
+                    completion_entries[(size_t)completion_index];
+                if (match.is_dir) {
+                    buffer = completion_dir + match.name + "/";
+                    completion_entries.clear();
+                    completion_index = -1;
+                    completion_scroll = 0;
+                    completion_note.clear();
+                    shown_error.clear();
+                    continue;
+                }
+                buffer = completion_dir + match.name;
+            } else if (buffer.empty()) {
                 shown_error = "No file name entered";
                 continue;
             }
@@ -1267,27 +1431,40 @@ bool ui_prompt_open_path(std::string& path, const std::string& error)
         }
         if (ch == 27) {
             curs_set(0);
+            draw_keys_box(false);
             path.clear();
             return false;
         }
         if (ch == '\t') {
-            complete_path_buffer(buffer, completion_hint);
-            shown_error.clear();
+            handle_tab();
         } else if (ch == KEY_BACKSPACE || ch == 127 || ch == 8) {
+            completion_entries.clear();
+            completion_index = -1;
+            completion_scroll = 0;
+            completion_note.clear();
+            shown_error.clear();
             if (!buffer.empty()) {
                 buffer.pop_back();
             }
-            completion_hint.clear();
-            shown_error.clear();
         } else if (ch >= 32 && ch <= 126 && buffer.size() < 240) {
-            buffer.push_back((char)ch);
-            completion_hint.clear();
+            completion_entries.clear();
+            completion_index = -1;
+            completion_scroll = 0;
+            completion_note.clear();
             shown_error.clear();
+            buffer.push_back((char)ch);
         }
     }
     curs_set(0);
+    draw_keys_box(false);
     path = buffer;
     return true;
+}
+} // namespace
+
+bool ui_prompt_open_path(std::string& path, const std::string& error)
+{
+    return run_open_path_prompt(path, error, "", false);
 }
 
 OverwriteChoice ui_confirm_overwrite(const std::string& path,
@@ -1386,6 +1563,26 @@ bool ui_prompt_command(std::string& command)
             return false;
         }
         if (ch == '\t') {
+            if (buffer.compare(0, 5, "open ") == 0) {
+                const std::string rest = buffer.substr(5);
+                const size_t lead_count = rest.find_first_not_of(" \t");
+                const std::string lead =
+                    lead_count == std::string::npos ? rest
+                                                    : rest.substr(0, lead_count);
+                std::string candidate_path =
+                    lead_count == std::string::npos
+                        ? std::string()
+                        : rest.substr(lead_count);
+                std::string chosen;
+                if (!run_open_path_prompt(chosen, "", candidate_path, true)) {
+                    curs_set(0);
+                    command.clear();
+                    return false;
+                }
+                command = "open " + lead + chosen;
+                curs_set(0);
+                return true;
+            }
             complete_command_path(buffer, completion_hint);
         } else if (ch == KEY_BACKSPACE || ch == 127 || ch == 8) {
             if (!buffer.empty()) {

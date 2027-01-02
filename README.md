@@ -159,7 +159,10 @@ Press `:` to open the command line:
 - `:q` / `:quit` — quit
 
 In command mode, `Tab` completes the path argument of `:open`, `:saveas`,
-`:recipe load`, and `:recipe save`.
+`:recipe load`, and `:recipe save`. For `:open`, pressing `Tab` switches to
+the open-image picker with directory/image filtering and cycling suggestions
+highlighted in a distinct accent color; `:saveas` and recipe paths keep
+common-prefix completion.
 
 Modal menus tint the foreground of the active box (border + text) only, leaving
 backgrounds untouched so the UI stays light: filter picker = theme accent
@@ -351,8 +354,12 @@ Run inside a Kitty-compatible terminal (at least 68 columns × 16 rows):
 
 Running `./build/deadpixel` with no image opens the editor layout
 immediately, showing the Dead Pixel logo in the preview box with an
-image-path prompt in the Details box (`Tab` completes paths, `Enter` opens,
-`Esc` quits; invalid paths keep the prompt with an error).
+image-path prompt in the Details box. Type a relative or absolute path
+(`Enter` opens, `Esc` quits; invalid paths keep the prompt with an error).
+`Tab` completes paths and only offers directories plus supported image files
+(`.png .jpg .jpeg .webp .bmp .tif .tiff`); the first `Tab` lists all matches
+and highlights the first, further `Tab` presses cycle the highlight, and
+`Enter` opens the highlighted match.
 
 ## Troubleshooting
 
