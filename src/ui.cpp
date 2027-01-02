@@ -49,7 +49,8 @@ const char* const HELP_LINES[] = {
     ":save [fmt] [q]    :saveas <path>",
     ":open <path>       :reset",
     ":recipe load/save <path>",
-    ":theme <name>      :q",
+    ":theme <name>      :icons on|off",
+    ":q",
 };
 
 enum PalettePair
@@ -98,6 +99,7 @@ constexpr const char* CROP_ASPECT_NAMES[] = {
 };
 
 bool colors_enabled = false;
+bool icons_enabled = false;
 int active_theme_index = theme::default_index();
 UiLayout* active_layout = nullptr;
 std::function<void()> redraw_callback;
@@ -370,6 +372,35 @@ std::string format_label_from_extension(const std::string& extension)
     return extension;
 }
 
+const char* filter_state_marker(bool enabled)
+{
+    if (!icons_enabled) {
+        return enabled ? "+" : "x";
+    }
+    return enabled ? "\uf00c" : "\uf00d";
+}
+
+const char* category_icon(int index)
+{
+    switch (index) {
+        case 0: return "\uf1fc"; // paint brush
+        case 1: return "\uf042"; // adjust
+        case 2: return "\uf00e"; // search-plus / detail
+        default: return "\uf0d0"; // magic / effects
+    }
+}
+
+int visible_columns(const std::string& text)
+{
+    int columns = 0;
+    for (unsigned char c : text) {
+        if ((c & 0xC0) != 0x80) {
+            ++columns;
+        }
+    }
+    return columns;
+}
+
 std::string slider_bar(int value, int minimum, int maximum)
 {
     const double fraction = maximum > minimum
@@ -402,10 +433,13 @@ void draw_filter_entry(int row, int index,
     const int pos = std::clamp(
         (int)std::lround(fraction * SLIDER_TRACK), 0, SLIDER_TRACK);
 
-    char prefix[96];
-    std::snprintf(prefix, sizeof(prefix), "%c%c%2d %-11s ",
-                  selected ? '>' : ' ', entry.enabled ? '+' : 'x',
-                  index + 1, filters::filter_name(filter));
+    char body[96];
+    std::snprintf(body, sizeof(body), "%2d %-11s ", index + 1,
+                  filters::filter_name(filter));
+    std::string prefix;
+    prefix += selected ? '>' : ' ';
+    prefix += filter_state_marker(entry.enabled);
+    prefix += body;
     std::string filled;
     for (int i = 0; i < pos; ++i) {
         filled += "━";
@@ -417,13 +451,12 @@ void draw_filter_entry(int row, int index,
     char suffix[32];
     std::snprintf(suffix, sizeof(suffix), " %3d%%", value);
 
-    const int cols = (int)std::strlen(prefix) + SLIDER_TRACK + 1 +
-                     (int)std::strlen(suffix);
+    const int cols = 17 + SLIDER_TRACK + 1 + (int)std::strlen(suffix);
     if (selected) {
         const int attr = selected_row_attr();
         wattron(side_win, attr);
         wmove(side_win, row, 1);
-        waddstr(side_win, prefix);
+        waddstr(side_win, prefix.c_str());
         waddstr(side_win, filled.c_str());
         waddstr(side_win, "●");
         waddstr(side_win, empty.c_str());
@@ -436,7 +469,7 @@ void draw_filter_entry(int row, int index,
     }
 
     wmove(side_win, row, 1);
-    waddstr(side_win, prefix);
+    waddstr(side_win, prefix.c_str());
     const int fill_attr =
         colors_enabled ? COLOR_PAIR(PAIR_BAR_FILLED) : A_BOLD;
     wattron(side_win, fill_attr);
@@ -554,9 +587,16 @@ void draw_side_pane(const Editor& editor)
             if (modal_mode == ModalMode::AddFilter && !modal_add_in_list) {
                 const filters::FilterCategory& category =
                     filters::filter_category(index);
-                std::snprintf(text, sizeof(text), "%c %-12s %2d",
-                              selected ? '>' : ' ', category.name,
-                              category.count);
+                if (icons_enabled) {
+                    std::snprintf(text, sizeof(text), "%c %s %-12s %2d",
+                                  selected ? '>' : ' ',
+                                  category_icon(index), category.name,
+                                  category.count);
+                } else {
+                    std::snprintf(text, sizeof(text), "%c %-12s %2d",
+                                  selected ? '>' : ' ', category.name,
+                                  category.count);
+                }
             } else if (modal_mode == ModalMode::AddFilter) {
                 const filters::FilterKind kind =
                     filters::filter_category(add_active_category).kinds[index];
@@ -573,15 +613,21 @@ void draw_side_pane(const Editor& editor)
                               HELP_LINES[index]);
             }
             std::string padded(text);
-            if ((int)padded.size() < inner) {
-                padded.append((size_t)(inner - (int)padded.size()), ' ');
+            const int padded_cols = visible_columns(padded);
+            if (padded_cols < inner) {
+                padded.append((size_t)(inner - padded_cols), ' ');
             }
             const bool highlighted =
                 selected && modal_mode != ModalMode::Help;
             const int row_attr =
                 highlighted ? selected_attr : theme_attr;
             wattron(side_win, row_attr);
-            mvwaddnstr(side_win, 2 + row, 1, padded.c_str(), inner);
+            if (icons_enabled && modal_mode == ModalMode::AddFilter &&
+                !modal_add_in_list) {
+                mvwaddstr(side_win, 2 + row, 1, padded.c_str());
+            } else {
+                mvwaddnstr(side_win, 2 + row, 1, padded.c_str(), inner);
+            }
             wattroff(side_win, row_attr);
         }
     } else if (editor.empty()) {
@@ -1030,6 +1076,16 @@ bool ui_set_theme(const std::string& name, std::string& error)
 std::string ui_current_theme()
 {
     return theme::at(active_theme_index).id;
+}
+
+void ui_set_icons_enabled(bool enabled)
+{
+    icons_enabled = enabled;
+}
+
+bool ui_icons_enabled()
+{
+    return icons_enabled;
 }
 
 void ui_set_redraw_callback(std::function<void()> callback)

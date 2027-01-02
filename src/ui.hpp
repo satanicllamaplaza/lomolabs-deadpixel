@@ -57,6 +57,8 @@ bool ui_wait_for_valid_terminal();
 void ui_set_default_quality(int quality);
 bool ui_set_theme(const std::string& name, std::string& error);
 std::string ui_current_theme();
+void ui_set_icons_enabled(bool enabled);
+bool ui_icons_enabled();
 void ui_set_redraw_callback(std::function<void()> callback);
 void ui_set_preview_refresh_callback(std::function<void()> callback);
 void ui_show_preview(const std::vector<unsigned char>& png_bytes,

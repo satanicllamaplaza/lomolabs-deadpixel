@@ -156,6 +156,8 @@ Press `:` to open the command line:
   overwriting)
 - `:theme <name>` — switch theme and remember it for future runs (`:theme`
   with no name reports the current one)
+- `:icons on|off` — toggle Nerd Font icons and remember it (`:icons` reports
+  the current state)
 - `:q` / `:quit` — quit
 
 In command mode, `Tab` completes the path argument of `:open`, `:saveas`,
@@ -186,6 +188,15 @@ named themes fall back to the terminal palette.
 Filter rows show a slider track with a knob and value, e.g.
 `>+ 1 red gain    ━━━━━━●───── 105%`; the filled track uses the theme accent and
 the empty track is muted.
+
+### Nerd Font icons
+
+Optional Nerd Font glyphs are off by default. Turn them on with
+`:icons on` or `--icons on`; the choice is saved in the same settings file.
+When enabled, the add-filter category list gets category icons and filter rows
+use check/cross state markers instead of `+`/`x`. When off, everything falls
+back to the plain text markers. You need a Nerd Font patched font configured in
+your terminal for the glyphs to render.
 
 ### Saving and the Save-as guide
 
@@ -262,7 +273,7 @@ grayscale 80
 ```sh
 ./build/deadpixel [<image>] [--recipe <path>] [--out <path>]
                             [--quality <1-100>] [--force]
-                            [--theme <name>]
+                            [--theme <name>] [--icons on|off]
 ./build/deadpixel --list-filters
 ./build/deadpixel --list-themes
 ./build/deadpixel --version
@@ -274,6 +285,7 @@ grayscale 80
   without starting the TUI.
 - `--quality <1-100>` — default/headless JPEG/WebP quality (default 85).
 - `--theme <name>` — select and remember a theme.
+- `--icons on|off` — toggle and remember Nerd Font icons (default off).
 - `--list-themes` — print available theme ids, labels, and dark/light tags.
 - `--force` — allow `--out` to overwrite an existing file (without it,
   headless mode refuses to clobber an existing destination).
@@ -295,7 +307,11 @@ deadpixel/
     renderer.*       immutable source image + transform + stack render
     ui.*             ncurses panes, modals, logo preview, key handling, Kitty output
     main.*           wiring + event loop + command/save handling
-  .github/workflows/  CI build check + tagged release workflow (tarball + .deb)
+  .github/
+    workflows/       CI build check + tagged release workflow (tarball + .deb)
+    ISSUE_TEMPLATE/  bug and feature request templates
+    pull_request_template.md
+  CONTRIBUTING.md    contributor workflow, build/test, and code notes
   CMakeLists.txt
   README.md
   LICENSE            GPL-3.0-or-later
@@ -416,4 +432,4 @@ LomoLabs DeadPixel is licensed under **GPL-3.0-or-later**. See
 - [x] Public v1 release prep (GPL-3.0-or-later, versioning, install target,
       CI build check, tagged release workflow)
 - [ ] Headless batch mode with recipes across multiple images
-- [ ] Optional Nerd Font icon toggle with plain-text fallback
+- [x] Optional Nerd Font icon toggle with plain-text fallback
