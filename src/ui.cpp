@@ -436,10 +436,7 @@ void draw_filter_entry(int row, int index,
     char body[96];
     std::snprintf(body, sizeof(body), "%2d %-11s ", index + 1,
                   filters::filter_name(filter));
-    std::string prefix;
-    prefix += selected ? '>' : ' ';
-    prefix += filter_state_marker(entry.enabled);
-    prefix += body;
+    const char* marker = filter_state_marker(entry.enabled);
     std::string filled;
     for (int i = 0; i < pos; ++i) {
         filled += "━";
@@ -456,7 +453,9 @@ void draw_filter_entry(int row, int index,
         const int attr = selected_row_attr();
         wattron(side_win, attr);
         wmove(side_win, row, 1);
-        waddstr(side_win, prefix.c_str());
+        waddch(side_win, ' ');
+        waddstr(side_win, marker);
+        waddstr(side_win, body);
         waddstr(side_win, filled.c_str());
         waddstr(side_win, "●");
         waddstr(side_win, empty.c_str());
@@ -468,8 +467,34 @@ void draw_filter_entry(int row, int index,
         return;
     }
 
+    const bool muted = !entry.enabled;
+    const int muted_attr =
+        colors_enabled ? (COLOR_PAIR(PAIR_MUTED) | A_DIM) : A_DIM;
+    const int marker_attr =
+        muted && colors_enabled ? COLOR_PAIR(PAIR_ALERT) : muted_attr;
     wmove(side_win, row, 1);
-    waddstr(side_win, prefix.c_str());
+    if (muted) {
+        wattron(side_win, muted_attr);
+    }
+    waddch(side_win, ' ');
+    if (muted) {
+        wattroff(side_win, muted_attr);
+        wattron(side_win, marker_attr);
+    }
+    waddstr(side_win, marker);
+    if (muted) {
+        wattroff(side_win, marker_attr);
+        wattron(side_win, muted_attr);
+    }
+    waddstr(side_win, body);
+    if (muted) {
+        waddstr(side_win, filled.c_str());
+        waddstr(side_win, "●");
+        waddstr(side_win, empty.c_str());
+        waddstr(side_win, suffix);
+        wattroff(side_win, muted_attr);
+        return;
+    }
     const int fill_attr =
         colors_enabled ? COLOR_PAIR(PAIR_BAR_FILLED) : A_BOLD;
     wattron(side_win, fill_attr);
@@ -588,25 +613,22 @@ void draw_side_pane(const Editor& editor)
                 const filters::FilterCategory& category =
                     filters::filter_category(index);
                 if (icons_enabled) {
-                    std::snprintf(text, sizeof(text), "%c %s %-12s %2d",
-                                  selected ? '>' : ' ',
+                    std::snprintf(text, sizeof(text), " %s %-12s %2d",
                                   category_icon(index), category.name,
                                   category.count);
                 } else {
-                    std::snprintf(text, sizeof(text), "%c %-12s %2d",
-                                  selected ? '>' : ' ', category.name,
-                                  category.count);
+                    std::snprintf(text, sizeof(text), " %-12s %2d",
+                                  category.name, category.count);
                 }
             } else if (modal_mode == ModalMode::AddFilter) {
                 const filters::FilterKind kind =
                     filters::filter_category(add_active_category).kinds[index];
                 const filters::Filter sample = filters::make_filter(kind);
-                std::snprintf(text, sizeof(text), "%c %-11s %4d%%",
-                              selected ? '>' : ' ', filters::kind_name(kind),
+                std::snprintf(text, sizeof(text), " %-11s %4d%%",
+                              filters::kind_name(kind),
                               filters::filter_value(sample));
             } else if (modal_mode == ModalMode::SaveFormat) {
-                std::snprintf(text, sizeof(text), "%c %s",
-                              selected ? '>' : ' ',
+                std::snprintf(text, sizeof(text), " %s",
                               SAVE_FORMATS[index].label);
             } else {
                 std::snprintf(text, sizeof(text), "  %s",
@@ -1567,16 +1589,24 @@ bool run_open_path_prompt(std::string& path, const std::string& error,
                 }
                 const PathMatch& match = completion_entries[(size_t)index];
                 const bool selected = index == completion_index;
-                std::string text = std::string(selected ? "> " : "  ") +
-                                   match.name + (match.is_dir ? "/" : "");
-                if ((int)text.size() < inner) {
-                    text.append((size_t)(inner - (int)text.size()), ' ');
+                std::string text;
+                if (icons_enabled) {
+                    const char* icon =
+                        match.is_dir ? "\uf07b" : "\uf03e";
+                    text = std::string(" ") + icon + " " + match.name +
+                           (match.is_dir ? "/" : "");
+                } else {
+                    text = "  " + match.name +
+                           (match.is_dir ? "/" : "");
+                }
+                const int cols = visible_columns(text);
+                if (cols < inner) {
+                    text.append((size_t)(inner - cols), ' ');
                 }
                 const int row_attr =
                     selected ? selected_row_attr() : candidate_attr;
                 wattron(details_win, row_attr);
-                mvwaddnstr(details_win, list_top + row, 1, text.c_str(),
-                           inner);
+                mvwaddstr(details_win, list_top + row, 1, text.c_str());
                 wattroff(details_win, row_attr);
             }
         }

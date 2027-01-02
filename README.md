@@ -186,17 +186,21 @@ to `~/.config/deadpixel/settings`). On terminals without 256-color support,
 named themes fall back to the terminal palette.
 
 Filter rows show a slider track with a knob and value, e.g.
-`>+ 1 red gain    ━━━━━━●───── 105%`; the filled track uses the theme accent and
-the empty track is muted.
+`+ 1 red gain    ━━━━━━●───── 105%`; the filled track uses the theme accent and
+the empty track is muted. Selected rows are indicated by their background
+highlight (no caret marker). Disabled filters are dimmed (and use the cross
+marker when icons are on).
 
 ### Nerd Font icons
 
 Optional Nerd Font glyphs are off by default. Turn them on with
 `:icons on` or `--icons on`; the choice is saved in the same settings file.
-When enabled, the add-filter category list gets category icons and filter rows
-use check/cross state markers instead of `+`/`x`. When off, everything falls
-back to the plain text markers. You need a Nerd Font patched font configured in
-your terminal for the glyphs to render.
+When enabled, the add-filter category list gets category icons, filter rows
+use check/cross state markers instead of `+`/`x`, disabled filters are dimmed
+with a red cross marker, and the open-image/file picker shows folder and image
+icons next to candidates. When off, everything falls back to the plain text
+markers. You need a Nerd Font patched font configured in your terminal for the
+glyphs to render.
 
 ### Saving and the Save-as guide
 
