@@ -186,6 +186,35 @@ void append_kitty_image(std::string& out, const std::string& b64,
     }
 }
 
+std::string clip_utf8_columns(const std::string& text, int columns)
+{
+    if (columns <= 0) {
+        return {};
+    }
+    int used = 0;
+    size_t i = 0;
+    while (i < text.size()) {
+        const unsigned char c = static_cast<unsigned char>(text[i]);
+        size_t length = 1;
+        if ((c & 0xE0) == 0xC0) {
+            length = 2;
+        } else if ((c & 0xF0) == 0xE0) {
+            length = 3;
+        } else if ((c & 0xF8) == 0xF0) {
+            length = 4;
+        }
+        if (i + length > text.size()) {
+            length = text.size() - i;
+        }
+        if (used + 1 > columns) {
+            break;
+        }
+        i += length;
+        ++used;
+    }
+    return text.substr(0, i);
+}
+
 void draw_line(WINDOW* win, int row, const std::string& text)
 {
     if (win == nullptr) {
@@ -196,7 +225,9 @@ void draw_line(WINDOW* win, int row, const std::string& text)
     if (width <= 0 || row < 0 || row >= height) {
         return;
     }
-    mvwaddnstr(win, row, 1, text.c_str(), width);
+    const std::string clipped = clip_utf8_columns(text, width);
+    mvwaddnstr(win, row, 1, clipped.c_str(),
+               static_cast<int>(clipped.size()));
 }
 
 int modal_item_count()
