@@ -23,7 +23,10 @@ constexpr int MIN_COLS = LEFT_WIDTH + 30;
 constexpr int MIN_ROWS = 16;
 constexpr int BAR_WIDTH = 8;
 constexpr int SLIDER_TRACK = 11; // 11 track cells + 1 knob = 12 columns
+constexpr int KEY_CTRL_N = 14;
+constexpr int KEY_CTRL_P = 16;
 constexpr int KEY_CTRL_R = 18;
+constexpr int KEY_CTRL_Y = 25;
 
 const char* const HELP_LINES[] = {
     "j/k      select filter",
@@ -49,7 +52,8 @@ const char* const HELP_LINES[] = {
     ":save [fmt] [q]    :saveas <path>",
     ":open <path>       :reset",
     ":recipe load/save <path>",
-    ":theme <name>      :q",
+    ":theme <name>      :icons on|off",
+    ":q",
 };
 
 enum PalettePair
@@ -63,6 +67,8 @@ enum PalettePair
     PAIR_COMMAND,
     PAIR_ALERT,
     PAIR_SELECTED, // highlighted item: theme selected_fg on selected_bg
+    PAIR_SELECTED_OK,
+    PAIR_SELECTED_ERR,
     PAIR_BAR_FILLED,
     PAIR_BAR_EMPTY,
 };
@@ -98,6 +104,7 @@ constexpr const char* CROP_ASPECT_NAMES[] = {
 };
 
 bool colors_enabled = false;
+bool icons_enabled = false;
 int active_theme_index = theme::default_index();
 UiLayout* active_layout = nullptr;
 std::function<void()> redraw_callback;
@@ -370,6 +377,35 @@ std::string format_label_from_extension(const std::string& extension)
     return extension;
 }
 
+const char* filter_state_marker(bool enabled)
+{
+    if (!icons_enabled) {
+        return enabled ? "+" : "x";
+    }
+    return enabled ? "\uf00c" : "\uf00d";
+}
+
+const char* category_icon(int index)
+{
+    switch (index) {
+        case 0: return "\uf1fc"; // paint brush
+        case 1: return "\uf042"; // adjust
+        case 2: return "\uf00e"; // search-plus / detail
+        default: return "\uf0d0"; // magic / effects
+    }
+}
+
+int visible_columns(const std::string& text)
+{
+    int columns = 0;
+    for (unsigned char c : text) {
+        if ((c & 0xC0) != 0x80) {
+            ++columns;
+        }
+    }
+    return columns;
+}
+
 std::string slider_bar(int value, int minimum, int maximum)
 {
     const double fraction = maximum > minimum
@@ -388,24 +424,67 @@ std::string slider_bar(int value, int minimum, int maximum)
     return bar;
 }
 
-void draw_filter_entry(int row, int index,
-                       const filters::FilterEntry& entry, bool selected,
-                       int inner)
+void draw_filter_param_row(int row, int index, int param,
+                           const filters::FilterEntry& entry,
+                           bool selected, int inner)
 {
     const filters::Filter& filter = entry.filter;
-    const int value = filters::filter_value(filter);
-    const int minimum = filters::filter_min(filter);
-    const int maximum = filters::filter_max(filter);
+    const int value = filters::filter_param_value(filter, param);
+    if (param == 2) {
+        char side_body[96];
+        std::snprintf(side_body, sizeof(side_body), "     %-9s ",
+                      filters::filter_param_name(filter, 2));
+        const std::string side_text =
+            std::string("  ") + filters::border_side_name(value);
+        const int cols = 17 + (int)side_text.size();
+        if (selected) {
+            const int attr = selected_row_attr();
+            wattron(side_win, attr);
+            wmove(side_win, row, 1);
+            waddch(side_win, ' ');
+            waddch(side_win, ' ');
+            waddstr(side_win, side_body);
+            waddstr(side_win, side_text.c_str());
+            for (int i = cols; i < inner; ++i) {
+                waddch(side_win, ' ');
+            }
+            wattroff(side_win, attr);
+            return;
+        }
+        const bool muted = !entry.enabled;
+        const int muted_attr =
+            colors_enabled ? (COLOR_PAIR(PAIR_MUTED) | A_DIM) : A_DIM;
+        wmove(side_win, row, 1);
+        if (muted) {
+            wattron(side_win, muted_attr);
+        }
+        waddch(side_win, ' ');
+        waddch(side_win, ' ');
+        waddstr(side_win, side_body);
+        waddstr(side_win, side_text.c_str());
+        if (muted) {
+            wattroff(side_win, muted_attr);
+        }
+        return;
+    }
+    const int minimum = filters::filter_param_min(filter, param);
+    const int maximum = filters::filter_param_max(filter, param);
     const double fraction = maximum > minimum
         ? (double)(value - minimum) / (maximum - minimum)
         : 0.0;
     const int pos = std::clamp(
         (int)std::lround(fraction * SLIDER_TRACK), 0, SLIDER_TRACK);
 
-    char prefix[96];
-    std::snprintf(prefix, sizeof(prefix), "%c%c%2d %-11s ",
-                  selected ? '>' : ' ', entry.enabled ? '+' : 'x',
-                  index + 1, filters::filter_name(filter));
+    char body[96];
+    if (param == 0) {
+        std::snprintf(body, sizeof(body), "%2d %-11s ", index + 1,
+                      filters::filter_name(filter));
+    } else {
+        std::snprintf(body, sizeof(body), "     %-9s ",
+                      filters::filter_param_name(filter, param));
+    }
+    const char* marker =
+        param == 0 ? filter_state_marker(entry.enabled) : " ";
     std::string filled;
     for (int i = 0; i < pos; ++i) {
         filled += "━";
@@ -417,13 +496,23 @@ void draw_filter_entry(int row, int index,
     char suffix[32];
     std::snprintf(suffix, sizeof(suffix), " %3d%%", value);
 
-    const int cols = (int)std::strlen(prefix) + SLIDER_TRACK + 1 +
-                     (int)std::strlen(suffix);
+    const int cols = 17 + SLIDER_TRACK + 1 + (int)std::strlen(suffix);
     if (selected) {
         const int attr = selected_row_attr();
+        const int marker_attr =
+            param == 0 && icons_enabled && colors_enabled
+                ? COLOR_PAIR(entry.enabled ? PAIR_SELECTED_OK
+                                           : PAIR_SELECTED_ERR)
+                : attr;
         wattron(side_win, attr);
         wmove(side_win, row, 1);
-        waddstr(side_win, prefix);
+        waddch(side_win, ' ');
+        wattroff(side_win, attr);
+        wattron(side_win, marker_attr);
+        waddstr(side_win, marker);
+        wattroff(side_win, marker_attr);
+        wattron(side_win, attr);
+        waddstr(side_win, body);
         waddstr(side_win, filled.c_str());
         waddstr(side_win, "●");
         waddstr(side_win, empty.c_str());
@@ -435,8 +524,44 @@ void draw_filter_entry(int row, int index,
         return;
     }
 
+    const bool muted = !entry.enabled;
+    const int muted_attr =
+        colors_enabled ? (COLOR_PAIR(PAIR_MUTED) | A_DIM) : A_DIM;
+    int marker_attr = 0;
+    if (param == 0) {
+        if (muted) {
+            marker_attr = colors_enabled ? COLOR_PAIR(PAIR_ALERT) : A_DIM;
+        } else if (icons_enabled) {
+            marker_attr = colors_enabled ? COLOR_PAIR(PAIR_COMMAND) : A_BOLD;
+        }
+    }
     wmove(side_win, row, 1);
-    waddstr(side_win, prefix);
+    if (muted) {
+        wattron(side_win, muted_attr);
+    }
+    waddch(side_win, ' ');
+    if (muted) {
+        wattroff(side_win, muted_attr);
+    }
+    if (marker_attr != 0) {
+        wattron(side_win, marker_attr);
+    }
+    waddstr(side_win, marker);
+    if (marker_attr != 0) {
+        wattroff(side_win, marker_attr);
+    }
+    if (muted) {
+        wattron(side_win, muted_attr);
+    }
+    waddstr(side_win, body);
+    if (muted) {
+        waddstr(side_win, filled.c_str());
+        waddstr(side_win, "●");
+        waddstr(side_win, empty.c_str());
+        waddstr(side_win, suffix);
+        wattroff(side_win, muted_attr);
+        return;
+    }
     const int fill_attr =
         colors_enabled ? COLOR_PAIR(PAIR_BAR_FILLED) : A_BOLD;
     wattron(side_win, fill_attr);
@@ -554,34 +679,44 @@ void draw_side_pane(const Editor& editor)
             if (modal_mode == ModalMode::AddFilter && !modal_add_in_list) {
                 const filters::FilterCategory& category =
                     filters::filter_category(index);
-                std::snprintf(text, sizeof(text), "%c %-12s %2d",
-                              selected ? '>' : ' ', category.name,
-                              category.count);
+                if (icons_enabled) {
+                    std::snprintf(text, sizeof(text), " %s %-12s %2d",
+                                  category_icon(index), category.name,
+                                  category.count);
+                } else {
+                    std::snprintf(text, sizeof(text), " %-12s %2d",
+                                  category.name, category.count);
+                }
             } else if (modal_mode == ModalMode::AddFilter) {
                 const filters::FilterKind kind =
                     filters::filter_category(add_active_category).kinds[index];
                 const filters::Filter sample = filters::make_filter(kind);
-                std::snprintf(text, sizeof(text), "%c %-11s %4d%%",
-                              selected ? '>' : ' ', filters::kind_name(kind),
+                std::snprintf(text, sizeof(text), " %-11s %4d%%",
+                              filters::kind_name(kind),
                               filters::filter_value(sample));
             } else if (modal_mode == ModalMode::SaveFormat) {
-                std::snprintf(text, sizeof(text), "%c %s",
-                              selected ? '>' : ' ',
+                std::snprintf(text, sizeof(text), " %s",
                               SAVE_FORMATS[index].label);
             } else {
                 std::snprintf(text, sizeof(text), "  %s",
                               HELP_LINES[index]);
             }
             std::string padded(text);
-            if ((int)padded.size() < inner) {
-                padded.append((size_t)(inner - (int)padded.size()), ' ');
+            const int padded_cols = visible_columns(padded);
+            if (padded_cols < inner) {
+                padded.append((size_t)(inner - padded_cols), ' ');
             }
             const bool highlighted =
                 selected && modal_mode != ModalMode::Help;
             const int row_attr =
                 highlighted ? selected_attr : theme_attr;
             wattron(side_win, row_attr);
-            mvwaddnstr(side_win, 2 + row, 1, padded.c_str(), inner);
+            if (icons_enabled && modal_mode == ModalMode::AddFilter &&
+                !modal_add_in_list) {
+                mvwaddstr(side_win, 2 + row, 1, padded.c_str());
+            } else {
+                mvwaddnstr(side_win, 2 + row, 1, padded.c_str(), inner);
+            }
             wattroff(side_win, row_attr);
         }
     } else if (editor.empty()) {
@@ -590,24 +725,46 @@ void draw_side_pane(const Editor& editor)
         draw_line(side_win, 3, "  press a to add a filter");
     } else {
         mvwprintw(side_win, 1, 1, " Filter stack (%d)", editor.size());
-        if (editor.selected() < side_scroll) {
-            side_scroll = editor.selected();
-        }
-        if (editor.selected() >= side_scroll + visible) {
-            side_scroll = editor.selected() - visible + 1;
-        }
-        side_scroll = std::clamp(side_scroll, 0,
-                                 std::max(0, editor.size() - visible));
-
         const filters::FilterStack& stack = editor.stack();
-        for (int row = 0; row < visible; row++) {
-            const int index = side_scroll + row;
-            if (index >= editor.size()) {
+        struct VisibleRow
+        {
+            int entry;
+            int param;
+        };
+        std::vector<VisibleRow> rows;
+        for (int entry = 0; entry < editor.size(); ++entry) {
+            const int params = filters::filter_param_count(
+                stack[static_cast<size_t>(entry)].filter);
+            for (int param = 0; param < params; ++param) {
+                rows.push_back(VisibleRow{entry, param});
+            }
+        }
+        int selected_row = 0;
+        for (int i = 0; i < (int)rows.size(); ++i) {
+            if (rows[(size_t)i].entry == editor.selected() &&
+                rows[(size_t)i].param == editor.selected_param()) {
+                selected_row = i;
                 break;
             }
-            const bool selected = index == editor.selected();
-            draw_filter_entry(2 + row, index, stack[(size_t)index], selected,
-                              inner);
+        }
+        if (selected_row < side_scroll) {
+            side_scroll = selected_row;
+        }
+        if (selected_row >= side_scroll + visible) {
+            side_scroll = selected_row - visible + 1;
+        }
+        side_scroll = std::clamp(side_scroll, 0,
+                                 std::max(0, (int)rows.size() - visible));
+
+        for (int row = 0; row < visible; ++row) {
+            const int row_index = side_scroll + row;
+            if (row_index >= (int)rows.size()) {
+                break;
+            }
+            const VisibleRow& ref = rows[(size_t)row_index];
+            const bool selected = row_index == selected_row;
+            draw_filter_param_row(2 + row, ref.entry, ref.param,
+                                  stack[(size_t)ref.entry], selected, inner);
         }
     }
 
@@ -623,8 +780,8 @@ void draw_keys_box(bool open_prompt = false)
     box(keys_win, 0, 0);
     mvwprintw(keys_win, 0, 2, " Keys ");
     if (open_prompt) {
-        draw_line(keys_win, 1, " Enter open   Tab complete / cycle");
-        draw_line(keys_win, 2, " Esc quit");
+        draw_line(keys_win, 1, " Enter open  Esc quit");
+        draw_line(keys_win, 2, " Tab / ^N next  ^P prev  ^Y select");
         draw_line(keys_win, 3, " Accepted: .png .jpg .jpeg .webp");
         draw_line(keys_win, 4, "           .bmp .tif .tiff");
         draw_line(keys_win, 5, " Directories can be entered too.");
@@ -693,18 +850,40 @@ void draw_details_box(const Editor& editor, const PictureInfo& info)
         }
     } else if (const filters::Filter* selected = editor.selected_filter()) {
         char line[192];
-        std::snprintf(line, sizeof(line), "Filter %d/%d: %s %d%%%s",
-                      editor.selected() + 1, editor.size(),
-                      filters::filter_name(*selected),
-                      filters::filter_value(*selected),
-                      editor.selected_enabled() ? "" : " [off]");
+        const int param = editor.selected_param();
+        std::string label = filters::filter_name(*selected);
+        if (filters::filter_param_count(*selected) > 1) {
+            label += ' ';
+            label += filters::filter_param_name(*selected, param);
+        }
+        const bool side_param =
+            std::string(filters::filter_param_name(*selected, param)) ==
+            "side";
+        if (side_param) {
+            std::snprintf(
+                line, sizeof(line), "Filter %d/%d: %s %s%s",
+                editor.selected() + 1, editor.size(), label.c_str(),
+                filters::border_side_name(
+                    filters::filter_param_value(*selected, param)),
+                editor.selected_enabled() ? "" : " [off]");
+        } else {
+            std::snprintf(line, sizeof(line), "Filter %d/%d: %s %d%%%s",
+                          editor.selected() + 1, editor.size(), label.c_str(),
+                          filters::filter_param_value(*selected, param),
+                          editor.selected_enabled() ? "" : " [off]");
+        }
         draw_line(details_win, 3, line);
         draw_line(details_win, 4, filters::filter_description(*selected));
-        std::snprintf(line, sizeof(line), "Range %d..%d, default %d",
-                      filters::filter_min(*selected),
-                      filters::filter_max(*selected),
-                      filters::filter_default(*selected));
-        draw_line(details_win, 5, line);
+        if (side_param) {
+            draw_line(details_win, 5,
+                      "Sides: all, bottom, left, top, right (default all)");
+        } else {
+            std::snprintf(line, sizeof(line), "Range %d..%d, default %d",
+                          filters::filter_param_min(*selected, param),
+                          filters::filter_param_max(*selected, param),
+                          filters::filter_param_default(*selected, param));
+            draw_line(details_win, 5, line);
+        }
     } else if (editor.empty()) {
         draw_line(details_win, 3, "No filter selected");
         draw_line(details_win, 4, "Press a to add a filter.");
@@ -798,8 +977,12 @@ void init_theme_pairs()
     init_pair(PAIR_ALERT, resolve(t.alert, COLOR_RED), bg);
     init_pair(PAIR_BAR_FILLED, resolve(t.bar_filled, COLOR_CYAN), bg);
     init_pair(PAIR_BAR_EMPTY, resolve(t.bar_empty, fg), bg);
+    const short selected_bg = resolve(t.selected_bg, COLOR_YELLOW);
     init_pair(PAIR_SELECTED, resolve(t.selected_fg, COLOR_BLACK),
-              resolve(t.selected_bg, COLOR_YELLOW));
+              selected_bg);
+    init_pair(PAIR_SELECTED_OK, resolve(t.accent_command, COLOR_GREEN),
+              selected_bg);
+    init_pair(PAIR_SELECTED_ERR, resolve(t.alert, COLOR_RED), selected_bg);
 }
 
 void apply_window_backgrounds()
@@ -1030,6 +1213,16 @@ bool ui_set_theme(const std::string& name, std::string& error)
 std::string ui_current_theme()
 {
     return theme::at(active_theme_index).id;
+}
+
+void ui_set_icons_enabled(bool enabled)
+{
+    icons_enabled = enabled;
+}
+
+bool ui_icons_enabled()
+{
+    return icons_enabled;
 }
 
 void ui_set_redraw_callback(std::function<void()> callback)
@@ -1452,6 +1645,26 @@ bool run_open_path_prompt(std::string& path, const std::string& error,
         }
     };
 
+    auto take_highlighted = [&]() -> int {
+        if (completion_index < 0 ||
+            completion_index >= (int)completion_entries.size()) {
+            return 0;
+        }
+        const PathMatch match =
+            completion_entries[(size_t)completion_index];
+        if (match.is_dir) {
+            buffer = completion_dir + match.name + "/";
+            completion_entries.clear();
+            completion_index = -1;
+            completion_scroll = 0;
+            completion_note.clear();
+            shown_error.clear();
+            return 1;
+        }
+        buffer = completion_dir + match.name;
+        return 2;
+    };
+
     draw_keys_box(true);
     if (activate_completion) {
         handle_tab();
@@ -1511,16 +1724,24 @@ bool run_open_path_prompt(std::string& path, const std::string& error,
                 }
                 const PathMatch& match = completion_entries[(size_t)index];
                 const bool selected = index == completion_index;
-                std::string text = std::string(selected ? "> " : "  ") +
-                                   match.name + (match.is_dir ? "/" : "");
-                if ((int)text.size() < inner) {
-                    text.append((size_t)(inner - (int)text.size()), ' ');
+                std::string text;
+                if (icons_enabled) {
+                    const char* icon =
+                        match.is_dir ? "\uf07b" : "\uf03e";
+                    text = std::string(" ") + icon + " " + match.name +
+                           (match.is_dir ? "/" : "");
+                } else {
+                    text = "  " + match.name +
+                           (match.is_dir ? "/" : "");
+                }
+                const int cols = visible_columns(text);
+                if (cols < inner) {
+                    text.append((size_t)(inner - cols), ' ');
                 }
                 const int row_attr =
                     selected ? selected_row_attr() : candidate_attr;
                 wattron(details_win, row_attr);
-                mvwaddnstr(details_win, list_top + row, 1, text.c_str(),
-                           inner);
+                mvwaddstr(details_win, list_top + row, 1, text.c_str());
                 wattroff(details_win, row_attr);
             }
         }
@@ -1543,21 +1764,11 @@ bool run_open_path_prompt(std::string& path, const std::string& error,
             continue;
         }
         if (ch == '\n' || ch == '\r' || ch == KEY_ENTER) {
-            if (completion_index >= 0 &&
-                completion_index < (int)completion_entries.size()) {
-                const PathMatch& match =
-                    completion_entries[(size_t)completion_index];
-                if (match.is_dir) {
-                    buffer = completion_dir + match.name + "/";
-                    completion_entries.clear();
-                    completion_index = -1;
-                    completion_scroll = 0;
-                    completion_note.clear();
-                    shown_error.clear();
-                    continue;
-                }
-                buffer = completion_dir + match.name;
-            } else if (buffer.empty()) {
+            const int result = take_highlighted();
+            if (result == 1) {
+                continue;
+            }
+            if (result == 0 && buffer.empty()) {
                 shown_error = "No file name entered";
                 continue;
             }
@@ -1569,7 +1780,37 @@ bool run_open_path_prompt(std::string& path, const std::string& error,
             path.clear();
             return false;
         }
-        if (ch == '\t') {
+        if (ch == KEY_CTRL_N) {
+            shown_error.clear();
+            if (completion_index >= 0 && !completion_entries.empty()) {
+                completion_index =
+                    (completion_index + 1) %
+                    (int)completion_entries.size();
+                completion_note.clear();
+            } else {
+                handle_tab();
+            }
+        } else if (ch == KEY_CTRL_P) {
+            shown_error.clear();
+            if (completion_index >= 0 && !completion_entries.empty()) {
+                completion_index =
+                    (completion_index - 1 +
+                     (int)completion_entries.size()) %
+                    (int)completion_entries.size();
+                completion_note.clear();
+            } else {
+                handle_tab();
+                if (completion_index >= 0 && !completion_entries.empty()) {
+                    completion_index =
+                        (int)completion_entries.size() - 1;
+                }
+            }
+        } else if (ch == KEY_CTRL_Y) {
+            if (take_highlighted() == 2) {
+                break;
+            }
+            continue;
+        } else if (ch == '\t') {
             handle_tab();
         } else if (ch == KEY_BACKSPACE || ch == 127 || ch == 8) {
             completion_entries.clear();

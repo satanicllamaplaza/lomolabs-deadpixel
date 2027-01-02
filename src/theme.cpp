@@ -103,6 +103,63 @@ std::string settings_path()
 {
     return settings_path_for("deadpixel");
 }
+
+bool read_setting_from(const std::string& path, const std::string& key,
+                       std::string& value)
+{
+    if (path.empty()) {
+        return false;
+    }
+    std::ifstream in(path);
+    if (!in) {
+        return false;
+    }
+    const std::string prefix = key + "=";
+    std::string line;
+    while (std::getline(in, line)) {
+        const std::string trimmed = trim(line);
+        if (trimmed.compare(0, prefix.size(), prefix) == 0) {
+            value = trim(trimmed.substr(prefix.size()));
+            return true;
+        }
+    }
+    return false;
+}
+
+bool write_setting(const std::string& key, const std::string& value)
+{
+    const std::string path = settings_path();
+    if (path.empty()) {
+        return false;
+    }
+    std::error_code ec;
+    const std::filesystem::path fs_path(path);
+    std::filesystem::create_directories(fs_path.parent_path(), ec);
+    if (ec) {
+        return false;
+    }
+
+    const std::string prefix = key + "=";
+    std::vector<std::string> lines;
+    {
+        std::ifstream in(path);
+        std::string line;
+        while (std::getline(in, line)) {
+            if (trim(line).compare(0, prefix.size(), prefix) != 0) {
+                lines.push_back(line);
+            }
+        }
+    }
+    lines.push_back(prefix + value);
+    std::ofstream out(path, std::ios::trunc);
+    if (!out) {
+        return false;
+    }
+    for (const std::string& line : lines) {
+        out << line << '\n';
+    }
+    return static_cast<bool>(out);
+}
 } // namespace
 
 int count()
@@ -143,64 +200,35 @@ const Theme* find(const std::string& name)
 
 std::string load_saved_theme()
 {
-    std::string path = settings_path();
-    if (path.empty()) {
-        return {};
+    std::string value;
+    if (read_setting_from(settings_path(), "theme", value)) {
+        return value;
     }
-    std::ifstream in(path);
-    if (!in) {
-        // Fall back to the pre-1.0 settings directory name.
-        const std::string legacy = settings_path_for("dead_pixel");
-        if (legacy.empty()) {
-            return {};
-        }
-        in.open(legacy);
-        if (!in) {
-            return {};
-        }
-    }
-    std::string line;
-    while (std::getline(in, line)) {
-        const std::string trimmed = trim(line);
-        if (trimmed.compare(0, 6, "theme=") == 0) {
-            return trim(trimmed.substr(6));
-        }
+    // Fall back to the pre-1.0 settings directory name.
+    if (read_setting_from(settings_path_for("dead_pixel"), "theme", value)) {
+        return value;
     }
     return {};
 }
 
 bool save_theme(const std::string& id)
 {
-    const std::string path = settings_path();
-    if (path.empty()) {
-        return false;
-    }
-    std::error_code ec;
-    const std::filesystem::path fs_path(path);
-    std::filesystem::create_directories(fs_path.parent_path(), ec);
-    if (ec) {
-        return false;
-    }
+    return write_setting("theme", id);
+}
 
-    std::vector<std::string> lines;
-    {
-        std::ifstream in(path);
-        std::string line;
-        while (std::getline(in, line)) {
-            if (trim(line).compare(0, 6, "theme=") != 0) {
-                lines.push_back(line);
-            }
-        }
-    }
-    lines.push_back("theme=" + id);
-    std::ofstream out(path, std::ios::trunc);
-    if (!out) {
+bool load_saved_icons_enabled()
+{
+    std::string value;
+    if (!read_setting_from(settings_path(), "icons", value)) {
         return false;
     }
-    for (const std::string& line : lines) {
-        out << line << '\n';
-    }
-    return static_cast<bool>(out);
+    value = lowercase(value);
+    return value == "on" || value == "true" || value == "1";
+}
+
+bool save_icons_enabled(bool enabled)
+{
+    return write_setting("icons", enabled ? "on" : "off");
 }
 
 } // namespace theme

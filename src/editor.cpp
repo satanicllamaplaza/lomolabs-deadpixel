@@ -26,8 +26,12 @@ void Editor::clamp_selection()
 {
     if (stack_.empty()) {
         selected_ = 0;
+        selected_param_ = 0;
     } else {
         selected_ = std::clamp(selected_, 0, size() - 1);
+        const int params =
+            filters::filter_param_count(stack_[static_cast<size_t>(selected_)].filter);
+        selected_param_ = std::clamp(selected_param_, 0, params - 1);
     }
 }
 
@@ -47,16 +51,38 @@ void Editor::checkpoint()
 void Editor::select_next()
 {
     break_adjust_run();
-    if (!stack_.empty() && selected_ + 1 < size()) {
+    if (stack_.empty()) {
+        return;
+    }
+    const filters::FilterEntry& entry =
+        stack_[static_cast<size_t>(selected_)];
+    const int params = filters::filter_param_count(entry.filter);
+    if (selected_param_ + 1 < params) {
+        selected_param_++;
+        return;
+    }
+    if (selected_ + 1 < size()) {
         selected_++;
+        selected_param_ = 0;
     }
 }
 
 void Editor::select_prev()
 {
     break_adjust_run();
-    if (!stack_.empty() && selected_ > 0) {
+    if (stack_.empty()) {
+        return;
+    }
+    if (selected_param_ > 0) {
+        selected_param_--;
+        return;
+    }
+    if (selected_ > 0) {
         selected_--;
+        const filters::FilterEntry& entry =
+            stack_[static_cast<size_t>(selected_)];
+        selected_param_ =
+            filters::filter_param_count(entry.filter) - 1;
     }
 }
 
@@ -70,8 +96,9 @@ bool Editor::adjust_selected(int direction, int step)
         adjust_run_ = true;
         adjust_index_ = selected_;
     }
-    filters::adjust_filter(stack_[static_cast<size_t>(selected_)].filter,
-                           direction, step);
+    filters::adjust_filter_param(
+        stack_[static_cast<size_t>(selected_)].filter, selected_param_,
+        direction, step);
     return true;
 }
 
@@ -80,6 +107,7 @@ void Editor::add_filter(filters::FilterKind kind)
     checkpoint();
     stack_.push_back(filters::FilterEntry{filters::make_filter(kind), true});
     selected_ = size() - 1;
+    selected_param_ = 0;
 }
 
 bool Editor::delete_selected()
@@ -90,6 +118,7 @@ bool Editor::delete_selected()
     checkpoint();
     clipboard_ = stack_[static_cast<size_t>(selected_)];
     stack_.erase(stack_.begin() + selected_);
+    selected_param_ = 0;
     clamp_selection();
     return true;
 }
@@ -114,6 +143,7 @@ bool Editor::paste_after()
     const int position = stack_.empty() ? 0 : selected_ + 1;
     stack_.insert(stack_.begin() + position, *clipboard_);
     selected_ = position;
+    selected_param_ = 0;
     return true;
 }
 
@@ -126,6 +156,7 @@ bool Editor::paste_before()
     const int position = stack_.empty() ? 0 : selected_;
     stack_.insert(stack_.begin() + position, *clipboard_);
     selected_ = position;
+    selected_param_ = 0;
     return true;
 }
 
@@ -164,6 +195,7 @@ bool Editor::clear_stack()
     checkpoint();
     stack_.clear();
     selected_ = 0;
+    selected_param_ = 0;
     transform_ = transforms::Transform{};
     return true;
 }
@@ -173,6 +205,7 @@ void Editor::replace_stack(filters::FilterStack stack)
     checkpoint();
     stack_ = std::move(stack);
     selected_ = 0;
+    selected_param_ = 0;
     clamp_selection();
 }
 

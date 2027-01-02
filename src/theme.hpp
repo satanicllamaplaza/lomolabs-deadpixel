@@ -40,4 +40,8 @@ const Theme* find(const std::string& name);
 std::string load_saved_theme();
 bool save_theme(const std::string& id);
 
+// Nerd Font icon toggle stored in the same settings file (off by default).
+bool load_saved_icons_enabled();
+bool save_icons_enabled(bool enabled);
+
 } // namespace theme

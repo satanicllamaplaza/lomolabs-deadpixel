@@ -15,6 +15,7 @@ public:
     int size() const { return static_cast<int>(stack_.size()); }
     bool empty() const { return stack_.empty(); }
     int selected() const { return selected_; }
+    int selected_param() const { return selected_param_; }
     const filters::FilterEntry* selected_entry() const;
     const filters::Filter* selected_filter() const;
     bool selected_enabled() const;
@@ -64,6 +65,7 @@ private:
 
     filters::FilterStack stack_;
     int selected_ = 0;
+    int selected_param_ = 0;
     std::optional<filters::FilterEntry> clipboard_;
     transforms::Transform transform_;
     transforms::Transform transform_backup_;

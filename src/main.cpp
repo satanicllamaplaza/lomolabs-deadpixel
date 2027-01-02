@@ -27,6 +27,7 @@ constexpr int CELL_WIDTH = 8;
 constexpr int CELL_HEIGHT = 16;
 
 std::string trim_whitespace(const std::string& text);
+std::string lowercase(std::string text);
 
 struct CliOptions
 {
@@ -34,6 +35,7 @@ struct CliOptions
     std::string recipe_path;
     std::string out_path;
     std::string theme_name;
+    int icons_override = -1; // -1 unset, 0 off, 1 on
     int quality = 85;
     bool force = false;
     bool help = false;
@@ -103,6 +105,7 @@ void print_usage(std::ostream& out)
            "  --out <path>      headless: render image + recipe to <path> and exit\n"
            "  --quality <1-100> lossy save quality for JPEG/WebP (default 85)\n"
            "  --theme <name>    select a theme (saved for future runs)\n"
+           "  --icons on|off    toggle Nerd Font icons (saved for future runs)\n"
            "  --list-themes     print available themes\n"
            "  --force           allow --out to overwrite an existing file\n"
            "  --list-filters    print filter categories and names\n"
@@ -147,6 +150,20 @@ bool parse_cli(int argc, char** argv, CliOptions& options,
             options.list_themes = true;
         } else if (arg == "--theme") {
             if (!require_value(arg, options.theme_name)) {
+                return false;
+            }
+        } else if (arg == "--icons") {
+            std::string text;
+            if (!require_value(arg, text)) {
+                return false;
+            }
+            const std::string value = lowercase(trim_whitespace(text));
+            if (value == "on") {
+                options.icons_override = 1;
+            } else if (value == "off") {
+                options.icons_override = 0;
+            } else {
+                error = "--icons expects 'on' or 'off'";
                 return false;
             }
         } else if (arg == "--recipe") {
@@ -404,6 +421,13 @@ int main(int argc, char** argv)
         theme::save_theme(cli_theme->id);
     }
     ui_set_default_quality(options.quality);
+    const bool icons_enabled =
+        options.icons_override >= 0 ? options.icons_override == 1
+                                    : theme::load_saved_icons_enabled();
+    ui_set_icons_enabled(icons_enabled);
+    if (options.icons_override >= 0) {
+        theme::save_icons_enabled(icons_enabled);
+    }
 
     Editor editor;
     if (!cli_recipe.empty()) {
@@ -667,6 +691,28 @@ int main(int argc, char** argv)
                                                            : id.c_str()));
                 draw_panels();
                 refresh_preview();
+                continue;
+            }
+            if (name == "icons") {
+                const std::string value = lowercase(trim_whitespace(args));
+                if (value.empty()) {
+                    ui_set_status(std::string("Icons: ") +
+                                  (ui_icons_enabled() ? "on" : "off") +
+                                  " (use :icons on|off)");
+                    draw_panels();
+                    continue;
+                }
+                if (value != "on" && value != "off") {
+                    ui_set_status("Usage: :icons on|off");
+                    draw_panels();
+                    continue;
+                }
+                const bool enable = value == "on";
+                ui_set_icons_enabled(enable);
+                theme::save_icons_enabled(enable);
+                ui_set_status(std::string("Icons: ") +
+                              (enable ? "on" : "off"));
+                draw_panels();
                 continue;
             }
             if (name == "recipe") {
