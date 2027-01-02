@@ -276,7 +276,9 @@ grayscale 80
   `- ` to keep the entry disabled. Multi-parameter filters list their values
   in order: `border <width> <shade> <side>` (e.g. `border 10 95 bottom`,
   side = `all`/`bottom`/`left`/`top`/`right`); legacy `border <width>` and
-  `border <width> <shade>` lines still load with defaults.
+  `border <width> <shade>` lines still load with defaults. Text uses a quoted
+  string plus vertical, horizontal, shade, and size, e.g.
+  `text "Hello world" 90 50 95 10` (escape `"`/`\` with a backslash).
 - Filter names are the lowercase names shown in the add-filter menu
   (`--list-filters` prints them all).
 - Values must be within each filter's range; blank lines and `#` comments are
