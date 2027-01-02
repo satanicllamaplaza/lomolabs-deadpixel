@@ -90,7 +90,7 @@ Initial filters (each stacks independently, with a display bar and value):
 | chroma ab. | 0–100% | 50% | red/blue radial channel shift |
 | crt | 0–100% | 50% | scanlines + soft vignette |
 | glitch | 0–100% | 50% | deterministic horizontal band shifts |
-| border | width 0–20%, shade 0–100%, side all/bottom/left/top/right | 5%, 95%, all | frame around the image; shade fades black→white; side isolates one edge |
+| border | width 0–20%, shade 0–100%, side all/bottom/left/top/right, radius 0–100% | 5%, 95%, all, 0% | frame around the image; shade fades black→white; side isolates one edge; radius rounds the inner corners with the same shade (100% = max radius) |
 | **Text** | | | |
 | text | vertical/horizontal 0–100%, shade 0–100%, size 1–100% | 50%, 50%, 95%, 10% | draws ASCII text with OpenCV Hershey font |
 
@@ -274,10 +274,12 @@ grayscale 80
   `dead_pixel_recipe 1` headers are still accepted when loading).
 - One filter per line: `<filter name> <value>` in stack order. Prefix with
   `- ` to keep the entry disabled. Multi-parameter filters list their values
-  in order: `border <width> <shade> <side>` (e.g. `border 10 95 bottom`,
-  side = `all`/`bottom`/`left`/`top`/`right`); legacy `border <width>` and
-  `border <width> <shade>` lines still load with defaults. Text uses a quoted
-  string plus vertical, horizontal, shade, and size, e.g.
+  in order: `border <width> <shade> <side> <radius>` (e.g.
+  `border 10 95 bottom 30`, side = `all`/`bottom`/`left`/`top`/`right`,
+  radius = 0–100% of half the shorter side for inner corners); legacy
+  `border <width>`, `border <width> <shade>`, and
+  `border <width> <shade> <side>` lines still load with defaults. Text uses a
+  quoted string plus vertical, horizontal, shade, and size, e.g.
   `text "Hello world" 90 50 95 10` (escape `"`/`\` with a backslash).
 - Filter names are the lowercase names shown in the add-filter menu
   (`--list-filters` prints them all).

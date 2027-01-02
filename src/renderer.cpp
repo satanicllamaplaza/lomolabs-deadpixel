@@ -628,36 +628,124 @@ void apply_text(cv::Mat& image, const filters::Text& text)
                 cv::Scalar(gray, gray, gray), thickness, cv::LINE_AA);
 }
 
-void apply_border(cv::Mat& image, int width, int shade, int side)
+void fill_inner_corner(cv::Mat& image, int rect_x, int rect_y, int rect_w,
+                       int rect_h, int radius, bool right, bool bottom,
+                       uchar shade)
+{
+    if (radius <= 0) {
+        return;
+    }
+    const int origin_x = right ? rect_x + rect_w - 1 : rect_x;
+    const int origin_y = bottom ? rect_y + rect_h - 1 : rect_y;
+    const int step_x = right ? -1 : 1;
+    const int step_y = bottom ? -1 : 1;
+    const double radius_sq = (double)radius * radius;
+    const cv::Vec3b fill(shade, shade, shade);
+    for (int iy = 0; iy < radius; ++iy) {
+        const int py = origin_y + step_y * iy;
+        if (py < 0 || py >= image.rows) {
+            continue;
+        }
+        cv::Vec3b* row = image.ptr<cv::Vec3b>(py);
+        const double dy = radius - (iy + 0.5);
+        for (int ix = 0; ix < radius; ++ix) {
+            const int px = origin_x + step_x * ix;
+            if (px < 0 || px >= image.cols) {
+                continue;
+            }
+            const double dx = radius - (ix + 0.5);
+            if (dx * dx + dy * dy > radius_sq) {
+                row[px] = fill;
+            }
+        }
+    }
+}
+
+void apply_border(cv::Mat& image, int width, int shade, int side, int radius)
 {
     const int clamped = std::clamp(width, 0, 20);
-    if (clamped <= 0) {
-        return;
-    }
-    const int shorter = std::min(image.cols, image.rows);
+    const int radius_percent = std::clamp(radius, 0, 100);
+    const int original_cols = image.cols;
+    const int original_rows = image.rows;
+    const int shorter = std::min(original_cols, original_rows);
     const int border = (int)std::lround(shorter * (clamped / 100.0));
-    if (border <= 0) {
+    int radius_px =
+        (int)std::lround(shorter * 0.5 * (radius_percent / 100.0));
+    if (border <= 0 && radius_px <= 0) {
         return;
     }
+    radius_px =
+        std::min(radius_px, std::min(original_cols, original_rows) / 2);
     const int gray = (int)std::lround(
         std::clamp(shade, 0, 100) * 255.0 / 100.0);
     const cv::Scalar fill(gray, gray, gray);
-    if (side <= 0) {
-        cv::Mat framed;
-        cv::copyMakeBorder(image, framed, border, border, border, border,
-                           cv::BORDER_CONSTANT, fill);
-        image = framed;
+
+    int offset_x = 0;
+    int offset_y = 0;
+    if (border > 0) {
+        if (side <= 0) {
+            cv::Mat framed;
+            cv::copyMakeBorder(image, framed, border, border, border, border,
+                               cv::BORDER_CONSTANT, fill);
+            image = framed;
+            offset_x = border;
+            offset_y = border;
+        } else {
+            const int extra_x = (side == 2 || side == 4) ? border : 0;
+            const int extra_y = (side == 1 || side == 3) ? border : 0;
+            cv::Mat framed(original_rows + extra_y, original_cols + extra_x,
+                           image.type(), fill);
+            offset_x = side == 2 ? border : 0;
+            offset_y = side == 3 ? border : 0;
+            image.copyTo(framed(cv::Rect(offset_x, offset_y, original_cols,
+                                         original_rows)));
+            image = framed;
+        }
+    }
+    if (radius_px <= 0) {
         return;
     }
-    const int extra_x = (side == 2 || side == 4) ? border : 0;
-    const int extra_y = (side == 1 || side == 3) ? border : 0;
-    cv::Mat framed(image.rows + extra_y, image.cols + extra_x,
-                   image.type(), fill);
-    const int offset_x = side == 2 ? border : 0;
-    const int offset_y = side == 3 ? border : 0;
-    image.copyTo(framed(cv::Rect(offset_x, offset_y, image.cols,
-                                 image.rows)));
-    image = framed;
+
+    bool top_left = false;
+    bool top_right = false;
+    bool bottom_left = false;
+    bool bottom_right = false;
+    switch (side) {
+        case 0:
+            top_left = top_right = bottom_left = bottom_right = true;
+            break;
+        case 1:
+            bottom_left = bottom_right = true;
+            break;
+        case 2:
+            top_left = bottom_left = true;
+            break;
+        case 3:
+            top_left = top_right = true;
+            break;
+        case 4:
+            top_right = bottom_right = true;
+            break;
+        default:
+            break;
+    }
+    const uchar shade_byte = static_cast<uchar>(std::clamp(gray, 0, 255));
+    if (top_left) {
+        fill_inner_corner(image, offset_x, offset_y, original_cols,
+                          original_rows, radius_px, false, false, shade_byte);
+    }
+    if (top_right) {
+        fill_inner_corner(image, offset_x, offset_y, original_cols,
+                          original_rows, radius_px, true, false, shade_byte);
+    }
+    if (bottom_left) {
+        fill_inner_corner(image, offset_x, offset_y, original_cols,
+                          original_rows, radius_px, false, true, shade_byte);
+    }
+    if (bottom_right) {
+        fill_inner_corner(image, offset_x, offset_y, original_cols,
+                          original_rows, radius_px, true, true, shade_byte);
+    }
 }
 
 cv::Mat apply_transform(const cv::Mat& source,
@@ -859,7 +947,7 @@ cv::Mat ImageRenderer::render(const transforms::Transform& transform,
             } else if constexpr (std::is_same_v<T, filters::Glitch>) {
                 apply_glitch(working, f.strength);
             } else if constexpr (std::is_same_v<T, filters::Border>) {
-                apply_border(working, f.width, f.shade, f.side);
+                apply_border(working, f.width, f.shade, f.side, f.radius);
             } else {
                 apply_text(working, f);
             }

@@ -362,7 +362,7 @@ const char* filter_description(const Filter& filter)
         case FilterKind::Glitch:
             return "Deterministic horizontal band glitches.";
         case FilterKind::Border:
-            return "Adds a frame; shade sets black to white, side picks all/bottom/left/top/right.";
+            return "Adds a frame; shade sets black to white, side picks an edge, radius rounds inner corners.";
         case FilterKind::Text:
             return "Draws ASCII text; vertical/horizontal position it, shade colors it, size scales it.";
     }
@@ -414,7 +414,7 @@ int filter_param_count(const Filter& filter)
     return std::visit([](const auto& f) {
         using T = std::decay_t<decltype(f)>;
         if constexpr (std::is_same_v<T, Border>) {
-            return 3;
+            return 4;
         } else if constexpr (std::is_same_v<T, Text>) {
             return 5;
         } else {
@@ -434,7 +434,10 @@ const char* filter_param_name(const Filter& filter, int param)
             if (param == 1) {
                 return "shade";
             }
-            return "side";
+            if (param == 2) {
+                return "side";
+            }
+            return "radius";
         } else if constexpr (std::is_same_v<T, Text>) {
             switch (param) {
                 case 0: return "text";
@@ -474,10 +477,10 @@ int filter_param_max(const Filter& filter, int param)
             if (param == 0) {
                 return 20;
             }
-            if (param == 1) {
-                return 100;
+            if (param == 2) {
+                return 4;
             }
-            return 4;
+            return 100;
         } else if constexpr (std::is_same_v<T, Text>) {
             return param == 0 ? 0 : 100;
         } else {
@@ -498,7 +501,10 @@ int filter_param_value(const Filter& filter, int param)
             if (param == 1) {
                 return f.shade;
             }
-            return f.side;
+            if (param == 2) {
+                return f.side;
+            }
+            return f.radius;
         } else if constexpr (std::is_same_v<T, Text>) {
             switch (param) {
                 case 0: return 0;
@@ -523,6 +529,9 @@ int filter_param_default(const Filter& filter, int param)
         if (param == 1) {
             return 95;
         }
+        if (param == 2) {
+            return 0;
+        }
         return 0;
     }
     if (kind_of(filter) == FilterKind::Text) {
@@ -546,8 +555,10 @@ void set_filter_param_value(Filter& filter, int param, int value)
                 f.width = std::clamp(value, 0, 20);
             } else if (param == 1) {
                 f.shade = std::clamp(value, 0, 100);
-            } else {
+            } else if (param == 2) {
                 f.side = std::clamp(value, 0, 4);
+            } else {
+                f.radius = std::clamp(value, 0, 100);
             }
         } else if constexpr (std::is_same_v<T, Text>) {
             switch (param) {
