@@ -597,6 +597,37 @@ void apply_glitch(cv::Mat& image, int strength)
     }
 }
 
+void apply_text(cv::Mat& image, const filters::Text& text)
+{
+    if (text.text.empty()) {
+        return;
+    }
+    const int font = cv::FONT_HERSHEY_SIMPLEX;
+    const double target_height =
+        std::max(1.0, image.rows *
+                          (std::clamp(text.size, 1, 100) / 100.0));
+    int baseline = 0;
+    const cv::Size reference =
+        cv::getTextSize(text.text, font, 1.0, 1, &baseline);
+    double scale =
+        target_height / std::max(1, reference.height);
+    scale = std::max(0.05, scale);
+    const int thickness =
+        std::max(1, (int)std::lround(scale * 1.5));
+    const cv::Size box =
+        cv::getTextSize(text.text, font, scale, thickness, &baseline);
+    const double center_x =
+        std::clamp(text.horizontal, 0, 100) / 100.0 * image.cols;
+    const double center_y =
+        std::clamp(text.vertical, 0, 100) / 100.0 * image.rows;
+    const int x = (int)std::lround(center_x - box.width * 0.5);
+    const int y = (int)std::lround(center_y + box.height * 0.5);
+    const int gray = (int)std::lround(
+        std::clamp(text.shade, 0, 100) * 255.0 / 100.0);
+    cv::putText(image, text.text, cv::Point(x, y), font, scale,
+                cv::Scalar(gray, gray, gray), thickness, cv::LINE_AA);
+}
+
 void apply_border(cv::Mat& image, int width, int shade, int side)
 {
     const int clamped = std::clamp(width, 0, 20);
@@ -827,8 +858,10 @@ cv::Mat ImageRenderer::render(const transforms::Transform& transform,
                 apply_crt(working, f.strength);
             } else if constexpr (std::is_same_v<T, filters::Glitch>) {
                 apply_glitch(working, f.strength);
-            } else {
+            } else if constexpr (std::is_same_v<T, filters::Border>) {
                 apply_border(working, f.width, f.shade, f.side);
+            } else {
+                apply_text(working, f);
             }
         }, item.filter);
     }

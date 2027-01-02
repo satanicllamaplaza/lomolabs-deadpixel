@@ -34,6 +34,8 @@ public:
     bool adjust_selected(int direction, int step);
 
     void add_filter(filters::FilterKind kind);
+    void add_filter(filters::Filter filter);
+    bool set_selected_text(const std::string& text);
     bool delete_selected();
     bool yank_selected();
     bool paste_after();

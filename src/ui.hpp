@@ -74,6 +74,7 @@ enum class OverwriteChoice
 
 bool ui_prompt_save_path(std::string& path, const std::string& extension);
 bool ui_prompt_open_path(std::string& path, const std::string& error);
+bool ui_prompt_text_input(std::string& text);
 OverwriteChoice ui_confirm_overwrite(const std::string& path,
                                      const std::string& new_path);
 bool ui_prompt_command(std::string& command);

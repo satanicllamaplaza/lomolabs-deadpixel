@@ -91,6 +91,8 @@ Initial filters (each stacks independently, with a display bar and value):
 | crt | 0–100% | 50% | scanlines + soft vignette |
 | glitch | 0–100% | 50% | deterministic horizontal band shifts |
 | border | width 0–20%, shade 0–100%, side all/bottom/left/top/right | 5%, 95%, all | frame around the image; shade fades black→white; side isolates one edge |
+| **Text** | | | |
+| text | vertical/horizontal 0–100%, shade 0–100%, size 1–100% | 50%, 50%, 95%, 10% | draws ASCII text with OpenCV Hershey font |
 
 Startup opens directly into the editor. When no image is given, the Dead
 Pixel logo is shown centered in the preview pane while the image-path prompt
@@ -112,6 +114,9 @@ stays visible in the side-pane title.
   - `Enter` / `l` — open a category or add the selected filter
   - `h` / `Esc` — go back one level / cancel the picker
   - Categories: **Color**, **Tone**, **Detail**, **Effects**
+  - Adding **text** opens a text-entry prompt immediately (`Enter` confirm,
+    `Esc` cancels the add); select the text row later and press `Enter` to
+    edit it. ASCII printable text only for now.
 - `x` — toggle selected filter enabled/disabled
 - `X` — bypass all filters + geometry in the preview to compare with the
   original (preview-only; saves still use the real stack/transform)

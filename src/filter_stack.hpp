@@ -1,5 +1,6 @@
 #pragma once
 
+#include <string>
 #include <variant>
 #include <vector>
 
@@ -177,12 +178,21 @@ struct Border
 
 const char* border_side_name(int side);
 
+struct Text
+{
+    std::string text = "Text";
+    int vertical = 50;   // 0 top .. 100 bottom (text center)
+    int horizontal = 50; // 0 left .. 100 right (text center)
+    int shade = 95;      // 0 black .. 100 white
+    int size = 10;       // 1..100 percent of image height
+};
+
 using Filter = std::variant<
     RedGain, GreenGain, BlueGain, Brightness, Contrast, Saturation, Temperature,
     Hue, Tint, Exposure, Gamma, Highlights, Shadows, SCurve, Fade, Grayscale,
     Sepia, Duotone, SplitTone, CrossProcess, Noise, Blur, BoxBlur, MotionBlur,
     RadialBlur, Sharpen, Vignette, LightLeak, Bloom, ChromaticAberration, Crt,
-    Glitch, Border>;
+    Glitch, Border, Text>;
 
 struct FilterEntry
 {
@@ -227,6 +237,7 @@ enum class FilterKind
     Crt,
     Glitch,
     Border,
+    Text,
 };
 
 struct FilterCategory
@@ -262,5 +273,9 @@ int filter_param_value(const Filter& filter, int param);
 int filter_param_default(const Filter& filter, int param);
 void set_filter_param_value(Filter& filter, int param, int value);
 void adjust_filter_param(Filter& filter, int param, int direction, int step);
+bool filter_param_is_text(const Filter& filter, int param);
+std::string filter_param_text(const Filter& filter, int param);
+void set_filter_param_text(Filter& filter, int param,
+                           const std::string& value);
 
 } // namespace filters
