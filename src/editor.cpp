@@ -104,10 +104,30 @@ bool Editor::adjust_selected(int direction, int step)
 
 void Editor::add_filter(filters::FilterKind kind)
 {
+    add_filter(filters::make_filter(kind));
+}
+
+void Editor::add_filter(filters::Filter filter)
+{
     checkpoint();
-    stack_.push_back(filters::FilterEntry{filters::make_filter(kind), true});
+    stack_.push_back(filters::FilterEntry{std::move(filter), true});
     selected_ = size() - 1;
     selected_param_ = 0;
+}
+
+bool Editor::set_selected_text(const std::string& text)
+{
+    const filters::FilterEntry* entry = selected_entry();
+    if (entry == nullptr || !filters::filter_param_is_text(entry->filter, 0)) {
+        return false;
+    }
+    if (filters::filter_param_text(entry->filter, 0) == text) {
+        return false;
+    }
+    checkpoint();
+    filters::set_filter_param_text(
+        stack_[static_cast<size_t>(selected_)].filter, 0, text);
+    return true;
 }
 
 bool Editor::delete_selected()

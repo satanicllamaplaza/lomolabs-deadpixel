@@ -36,6 +36,8 @@ auto& value_of(T& filter)
         return filter.degrees;
     } else if constexpr (std::is_same_v<Raw, Border>) {
         return filter.width;
+    } else if constexpr (std::is_same_v<Raw, Text>) {
+        return filter.vertical;
     } else {
         return filter.amount;
     }
@@ -148,8 +150,10 @@ FilterKind kind_of(const Filter& filter)
             return FilterKind::Crt;
         } else if constexpr (std::is_same_v<T, Glitch>) {
             return FilterKind::Glitch;
-        } else {
+        } else if constexpr (std::is_same_v<T, Border>) {
             return FilterKind::Border;
+        } else {
+            return FilterKind::Text;
         }
     }, filter);
 }
@@ -177,7 +181,7 @@ constexpr FilterKind DETAIL_KINDS[] = {
 constexpr FilterKind EFFECT_KINDS[] = {
     FilterKind::Vignette, FilterKind::LightLeak, FilterKind::Bloom,
     FilterKind::ChromaticAberration, FilterKind::Crt, FilterKind::Glitch,
-    FilterKind::Border,
+    FilterKind::Border, FilterKind::Text,
 };
 
 constexpr FilterCategory CATEGORIES[] = {
@@ -239,6 +243,7 @@ const char* kind_name(FilterKind kind)
         case FilterKind::Crt: return "crt";
         case FilterKind::Glitch: return "glitch";
         case FilterKind::Border: return "border";
+        case FilterKind::Text: return "text";
     }
     return "unknown";
 }
@@ -279,6 +284,7 @@ Filter make_filter(FilterKind kind)
         case FilterKind::Crt: return Crt{};
         case FilterKind::Glitch: return Glitch{};
         case FilterKind::Border: return Border{};
+        case FilterKind::Text: return Text{};
     }
     return Grayscale{};
 }
@@ -356,7 +362,9 @@ const char* filter_description(const Filter& filter)
         case FilterKind::Glitch:
             return "Deterministic horizontal band glitches.";
         case FilterKind::Border:
-            return "Adds a frame; shade sets black to white, side picks all/bottom/left/top/right.";
+            return "Adds a frame; shade sets black to white, side picks an edge, radius rounds inner corners.";
+        case FilterKind::Text:
+            return "Draws ASCII text; vertical/horizontal position it, shade colors it, size scales it.";
     }
     return "";
 }
@@ -405,7 +413,13 @@ int filter_param_count(const Filter& filter)
 {
     return std::visit([](const auto& f) {
         using T = std::decay_t<decltype(f)>;
-        return std::is_same_v<T, Border> ? 3 : 1;
+        if constexpr (std::is_same_v<T, Border>) {
+            return 4;
+        } else if constexpr (std::is_same_v<T, Text>) {
+            return 5;
+        } else {
+            return 1;
+        }
     }, filter);
 }
 
@@ -420,7 +434,18 @@ const char* filter_param_name(const Filter& filter, int param)
             if (param == 1) {
                 return "shade";
             }
-            return "side";
+            if (param == 2) {
+                return "side";
+            }
+            return "radius";
+        } else if constexpr (std::is_same_v<T, Text>) {
+            switch (param) {
+                case 0: return "text";
+                case 1: return "vertical";
+                case 2: return "horizontal";
+                case 3: return "shade";
+                default: return "size";
+            }
         } else {
             (void)param;
             return "";
@@ -435,6 +460,8 @@ int filter_param_min(const Filter& filter, int param)
         if constexpr (std::is_same_v<T, Border>) {
             (void)param;
             return 0;
+        } else if constexpr (std::is_same_v<T, Text>) {
+            return param == 4 ? 1 : 0;
         } else {
             (void)param;
             return min_of<T>();
@@ -450,10 +477,12 @@ int filter_param_max(const Filter& filter, int param)
             if (param == 0) {
                 return 20;
             }
-            if (param == 1) {
-                return 100;
+            if (param == 2) {
+                return 4;
             }
-            return 4;
+            return 100;
+        } else if constexpr (std::is_same_v<T, Text>) {
+            return param == 0 ? 0 : 100;
         } else {
             (void)param;
             return max_of<T>();
@@ -472,7 +501,18 @@ int filter_param_value(const Filter& filter, int param)
             if (param == 1) {
                 return f.shade;
             }
-            return f.side;
+            if (param == 2) {
+                return f.side;
+            }
+            return f.radius;
+        } else if constexpr (std::is_same_v<T, Text>) {
+            switch (param) {
+                case 0: return 0;
+                case 1: return f.vertical;
+                case 2: return f.horizontal;
+                case 3: return f.shade;
+                default: return f.size;
+            }
         } else {
             (void)param;
             return value_of(f);
@@ -489,7 +529,19 @@ int filter_param_default(const Filter& filter, int param)
         if (param == 1) {
             return 95;
         }
+        if (param == 2) {
+            return 0;
+        }
         return 0;
+    }
+    if (kind_of(filter) == FilterKind::Text) {
+        switch (param) {
+            case 0: return 0;
+            case 1: return 50;
+            case 2: return 50;
+            case 3: return 95;
+            default: return 10;
+        }
     }
     return filter_value(make_filter(kind_of(filter)));
 }
@@ -503,8 +555,18 @@ void set_filter_param_value(Filter& filter, int param, int value)
                 f.width = std::clamp(value, 0, 20);
             } else if (param == 1) {
                 f.shade = std::clamp(value, 0, 100);
-            } else {
+            } else if (param == 2) {
                 f.side = std::clamp(value, 0, 4);
+            } else {
+                f.radius = std::clamp(value, 0, 100);
+            }
+        } else if constexpr (std::is_same_v<T, Text>) {
+            switch (param) {
+                case 1: f.vertical = std::clamp(value, 0, 100); break;
+                case 2: f.horizontal = std::clamp(value, 0, 100); break;
+                case 3: f.shade = std::clamp(value, 0, 100); break;
+                case 4: f.size = std::clamp(value, 1, 100); break;
+                default: break;
             }
         } else {
             (void)param;
@@ -517,6 +579,9 @@ void set_filter_param_value(Filter& filter, int param, int value)
 void adjust_filter_param(Filter& filter, int param, int direction,
                          int step)
 {
+    if (filter_param_is_text(filter, param)) {
+        return;
+    }
     if (kind_of(filter) == FilterKind::Border && param == 2) {
         const int next =
             (filter_param_value(filter, param) + (direction < 0 ? -1 : 1) +
@@ -528,6 +593,44 @@ void adjust_filter_param(Filter& filter, int param, int direction,
     const int next =
         filter_param_value(filter, param) + direction * step;
     set_filter_param_value(filter, param, next);
+}
+
+bool filter_param_is_text(const Filter& filter, int param)
+{
+    return std::visit([param](const auto& f) {
+        using T = std::decay_t<decltype(f)>;
+        return std::is_same_v<T, Text> && param == 0;
+    }, filter);
+}
+
+std::string filter_param_text(const Filter& filter, int param)
+{
+    return std::visit([param](const auto& f) {
+        using T = std::decay_t<decltype(f)>;
+        if constexpr (std::is_same_v<T, Text>) {
+            if (param == 0) {
+                return f.text;
+            }
+        } else {
+            (void)param;
+        }
+        return std::string();
+    }, filter);
+}
+
+void set_filter_param_text(Filter& filter, int param,
+                           const std::string& value)
+{
+    std::visit([param, &value](auto& f) {
+        using T = std::decay_t<decltype(f)>;
+        if constexpr (std::is_same_v<T, Text>) {
+            if (param == 0) {
+                f.text = value;
+            }
+        } else {
+            (void)param;
+        }
+    }, filter);
 }
 
 void set_filter_value(Filter& filter, int value)

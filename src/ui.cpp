@@ -430,9 +430,83 @@ void draw_filter_param_row(int row, int index, int param,
 {
     const filters::Filter& filter = entry.filter;
     const int value = filters::filter_param_value(filter, param);
-    if (param == 2) {
+    if (filters::filter_param_is_text(filter, param)) {
+        char pbody[96];
+        std::snprintf(pbody, sizeof(pbody), "%2d %-11s ", index + 1,
+                      filters::filter_name(filter));
+        std::string preview =
+            "\"" + filters::filter_param_text(filter, param) + "\"";
+        const int avail = std::max(0, inner - 17);
+        if ((int)preview.size() > avail) {
+            if (avail > 3) {
+                preview = preview.substr(0, (size_t)(avail - 3)) + "...";
+            } else {
+                preview = preview.substr(0, (size_t)avail);
+            }
+        }
+        const int cols = 17 + (int)preview.size();
+        const char* marker = filter_state_marker(entry.enabled);
+        if (selected) {
+            const int attr = selected_row_attr();
+            const int marker_attr =
+                icons_enabled && colors_enabled
+                    ? COLOR_PAIR(entry.enabled ? PAIR_SELECTED_OK
+                                               : PAIR_SELECTED_ERR)
+                    : attr;
+            wattron(side_win, attr);
+            wmove(side_win, row, 1);
+            waddch(side_win, ' ');
+            wattroff(side_win, attr);
+            wattron(side_win, marker_attr);
+            waddstr(side_win, marker);
+            wattroff(side_win, marker_attr);
+            wattron(side_win, attr);
+            waddstr(side_win, pbody);
+            waddstr(side_win, preview.c_str());
+            for (int i = cols; i < inner; ++i) {
+                waddch(side_win, ' ');
+            }
+            wattroff(side_win, attr);
+            return;
+        }
+        const bool muted = !entry.enabled;
+        const int muted_attr =
+            colors_enabled ? (COLOR_PAIR(PAIR_MUTED) | A_DIM) : A_DIM;
+        int marker_attr = 0;
+        if (muted) {
+            marker_attr = colors_enabled ? COLOR_PAIR(PAIR_ALERT) : A_DIM;
+        } else if (icons_enabled) {
+            marker_attr = colors_enabled ? COLOR_PAIR(PAIR_COMMAND) : A_BOLD;
+        }
+        wmove(side_win, row, 1);
+        if (muted) {
+            wattron(side_win, muted_attr);
+        }
+        waddch(side_win, ' ');
+        if (muted) {
+            wattroff(side_win, muted_attr);
+        }
+        if (marker_attr != 0) {
+            wattron(side_win, marker_attr);
+        }
+        waddstr(side_win, marker);
+        if (marker_attr != 0) {
+            wattroff(side_win, marker_attr);
+        }
+        if (muted) {
+            wattron(side_win, muted_attr);
+        }
+        waddstr(side_win, pbody);
+        waddstr(side_win, preview.c_str());
+        if (muted) {
+            wattroff(side_win, muted_attr);
+        }
+        return;
+    }
+    if (param == 2 &&
+        std::string(filters::filter_param_name(filter, param)) == "side") {
         char side_body[96];
-        std::snprintf(side_body, sizeof(side_body), "     %-9s ",
+        std::snprintf(side_body, sizeof(side_body), "    %-10s ",
                       filters::filter_param_name(filter, 2));
         const std::string side_text =
             std::string("  ") + filters::border_side_name(value);
@@ -480,7 +554,7 @@ void draw_filter_param_row(int row, int index, int param,
         std::snprintf(body, sizeof(body), "%2d %-11s ", index + 1,
                       filters::filter_name(filter));
     } else {
-        std::snprintf(body, sizeof(body), "     %-9s ",
+        std::snprintf(body, sizeof(body), "    %-10s ",
                       filters::filter_param_name(filter, param));
     }
     const char* marker =
@@ -851,15 +925,22 @@ void draw_details_box(const Editor& editor, const PictureInfo& info)
     } else if (const filters::Filter* selected = editor.selected_filter()) {
         char line[192];
         const int param = editor.selected_param();
+        const bool text_param =
+            filters::filter_param_is_text(*selected, param);
         std::string label = filters::filter_name(*selected);
-        if (filters::filter_param_count(*selected) > 1) {
+        if (filters::filter_param_count(*selected) > 1 && !text_param) {
             label += ' ';
             label += filters::filter_param_name(*selected, param);
         }
         const bool side_param =
             std::string(filters::filter_param_name(*selected, param)) ==
             "side";
-        if (side_param) {
+        if (text_param) {
+            std::snprintf(line, sizeof(line), "Filter %d/%d: %s \"%s\"%s",
+                          editor.selected() + 1, editor.size(), label.c_str(),
+                          filters::filter_param_text(*selected, param).c_str(),
+                          editor.selected_enabled() ? "" : " [off]");
+        } else if (side_param) {
             std::snprintf(
                 line, sizeof(line), "Filter %d/%d: %s %s%s",
                 editor.selected() + 1, editor.size(), label.c_str(),
@@ -874,7 +955,9 @@ void draw_details_box(const Editor& editor, const PictureInfo& info)
         }
         draw_line(details_win, 3, line);
         draw_line(details_win, 4, filters::filter_description(*selected));
-        if (side_param) {
+        if (text_param) {
+            draw_line(details_win, 5, "Press Enter to edit text.");
+        } else if (side_param) {
             draw_line(details_win, 5,
                       "Sides: all, bottom, left, top, right (default all)");
         } else {
@@ -1842,6 +1925,83 @@ bool ui_prompt_open_path(std::string& path, const std::string& error)
     return run_open_path_prompt(path, error, "", false);
 }
 
+bool ui_prompt_text_input(std::string& text)
+{
+    if (details_win == nullptr) {
+        return false;
+    }
+    const int menu_attr =
+        colors_enabled ? COLOR_PAIR(PAIR_COMMAND) : A_NORMAL;
+    std::string buffer = text;
+    std::string shown_error;
+    curs_set(1);
+    while (true) {
+        werase(details_win);
+        if (colors_enabled) {
+            wattron(details_win, menu_attr);
+        } else {
+            wattron(details_win, A_BOLD);
+        }
+        box(details_win, 0, 0);
+        mvwprintw(details_win, 0, 2, " Text ");
+        const int inner = std::max(0, getmaxx(details_win) - 2);
+        const std::string label = "Text: ";
+        const int avail = std::max(0, inner - (int)label.size());
+        std::string shown = buffer;
+        if ((int)shown.size() > avail) {
+            shown = shown.substr(shown.size() - (size_t)avail);
+        }
+        mvwaddnstr(details_win, 1, 1, (label + shown).c_str(), inner);
+        if (!shown_error.empty()) {
+            draw_line(details_win, 2, "Error: " + shown_error);
+        }
+        draw_line(details_win, 3, "Enter confirms. Esc cancels.");
+        draw_line(details_win, 4, "ASCII printable characters only.");
+        draw_line(details_win, 5, "Max 120 characters. Backspace deletes.");
+        wattroff(details_win, colors_enabled ? menu_attr : A_BOLD);
+        const int col = std::min(1 + (int)label.size() + (int)shown.size(),
+                                 getmaxx(details_win) - 2);
+        wmove(details_win, 1, std::max(1, col));
+        wrefresh(details_win);
+        const int ch = getch();
+        if (ch == KEY_RESIZE) {
+            if (handle_prompt_resize()) {
+                draw_keys_box(false);
+                shown_error.clear();
+            } else {
+                curs_set(0);
+                text.clear();
+                return false;
+            }
+            continue;
+        }
+        if (ch == '\n' || ch == '\r' || ch == KEY_ENTER) {
+            if (buffer.empty()) {
+                shown_error = "Text cannot be empty";
+                continue;
+            }
+            break;
+        }
+        if (ch == 27) {
+            curs_set(0);
+            text.clear();
+            return false;
+        }
+        if (ch == KEY_BACKSPACE || ch == 127 || ch == 8) {
+            if (!buffer.empty()) {
+                buffer.pop_back();
+            }
+            shown_error.clear();
+        } else if (ch >= 32 && ch <= 126 && buffer.size() < 120) {
+            buffer.push_back((char)ch);
+            shown_error.clear();
+        }
+    }
+    curs_set(0);
+    text = buffer;
+    return true;
+}
+
 OverwriteChoice ui_confirm_overwrite(const std::string& path,
                                      const std::string& new_path)
 {
@@ -2229,6 +2389,20 @@ UiAction ui_handle_key(int key, Editor& editor, const PictureInfo& info)
                     const filters::FilterKind kind =
                         filters::filter_category(add_active_category)
                             .kinds[modal_index];
+                    if (kind == filters::FilterKind::Text) {
+                        std::string text;
+                        if (!ui_prompt_text_input(text)) {
+                            ui_set_status("Add cancelled");
+                            return UiEvent::Redraw;
+                        }
+                        modal_mode = ModalMode::None;
+                        modal_add_in_list = false;
+                        filters::Filter filter = filters::make_filter(kind);
+                        filters::set_filter_param_text(filter, 0, text);
+                        editor.add_filter(std::move(filter));
+                        ui_set_status("Added text");
+                        return UiEvent::Changed;
+                    }
                     modal_mode = ModalMode::None;
                     modal_add_in_list = false;
                     editor.add_filter(kind);
@@ -2260,6 +2434,28 @@ UiAction ui_handle_key(int key, Editor& editor, const PictureInfo& info)
     switch (key) {
         case 'q':
             return UiEvent::Quit;
+        case '\n':
+        case '\r':
+        case KEY_ENTER: {
+            const filters::Filter* selected = editor.selected_filter();
+            if (selected != nullptr &&
+                filters::filter_param_is_text(*selected,
+                                              editor.selected_param())) {
+                std::string text =
+                    filters::filter_param_text(*selected,
+                                               editor.selected_param());
+                if (!ui_prompt_text_input(text)) {
+                    ui_set_status("Text edit cancelled");
+                    return UiEvent::Redraw;
+                }
+                if (editor.set_selected_text(text)) {
+                    ui_set_status("Edited text");
+                    return UiEvent::Changed;
+                }
+                return UiEvent::Redraw;
+            }
+            return UiEvent::None;
+        }
         case ':':
             return UiEvent::Command;
         case '?':
