@@ -414,29 +414,15 @@ int main(int argc, char** argv)
         info.filename = basename_of(renderer.source_path());
         info.width = renderer.width();
         info.height = renderer.height();
-    } else {
-        ui_draw_panes(editor, info);
-        ui_show_logo_preview();
-        std::string open_error;
-        while (true) {
-            std::string path;
-            if (!ui_prompt_open_path(path, open_error)) {
-                ui_shutdown();
-                return 0;
-            }
-            if (renderer.load(path, open_error)) {
-                info.filename = basename_of(renderer.source_path());
-                info.width = renderer.width();
-                info.height = renderer.height();
-                break;
-            }
-        }
     }
 
-    int preview_width = layout.preview_cols * CELL_WIDTH;
-    int preview_height = layout.preview_rows * CELL_HEIGHT;
-
     auto refresh_preview = [&]() {
+        if (renderer.empty()) {
+            ui_show_logo_preview();
+            return;
+        }
+        const int preview_width = layout.preview_cols * CELL_WIDTH;
+        const int preview_height = layout.preview_rows * CELL_HEIGHT;
         static const transforms::Transform identity_transform;
         static const filters::FilterStack empty_stack;
         const cv::Mat preview =
@@ -468,6 +454,27 @@ int main(int argc, char** argv)
     };
 
     auto draw_panels = [&]() { ui_draw_panes(editor, info); };
+    ui_set_redraw_callback([&]() { ui_redraw_side(editor); });
+    ui_set_preview_refresh_callback(refresh_preview);
+
+    if (!has_image) {
+        draw_panels();
+        refresh_preview();
+        std::string open_error;
+        while (true) {
+            std::string path;
+            if (!ui_prompt_open_path(path, open_error)) {
+                ui_shutdown();
+                return 0;
+            }
+            if (renderer.load(path, open_error)) {
+                info.filename = basename_of(renderer.source_path());
+                info.width = renderer.width();
+                info.height = renderer.height();
+                break;
+            }
+        }
+    }
 
     // Returns false only when the user cancels the overwrite prompt. Choosing
     // "new" replaces target with the next available numbered path.
@@ -500,14 +507,13 @@ int main(int argc, char** argv)
         const int key = ui_read_key();
         if (ui_is_resize_key(key)) {
             if (ui_resize(&layout)) {
-                preview_width = layout.preview_cols * CELL_WIDTH;
-                preview_height = layout.preview_rows * CELL_HEIGHT;
                 draw_panels();
                 refresh_preview();
+            } else if (!ui_wait_for_valid_terminal()) {
+                break;
             } else {
-                ui_set_status(
-                    "Terminal too small (need at least 68 columns and 16 rows)");
                 draw_panels();
+                refresh_preview();
             }
             continue;
         }

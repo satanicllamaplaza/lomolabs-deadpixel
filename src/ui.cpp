@@ -99,6 +99,10 @@ constexpr const char* CROP_ASPECT_NAMES[] = {
 
 bool colors_enabled = false;
 int active_theme_index = theme::default_index();
+UiLayout* active_layout = nullptr;
+std::function<void()> redraw_callback;
+std::function<void()> preview_refresh_callback;
+bool prompt_preview_pending = false;
 
 WINDOW* side_win = nullptr;
 WINDOW* keys_win = nullptr;
@@ -851,6 +855,7 @@ bool configure_windows(int rows, int cols, UiLayout* layout)
 
 bool ui_init(UiLayout* layout, const std::string& theme_name)
 {
+    active_layout = layout;
     std::setlocale(LC_ALL, "");
     initscr();
     cbreak();
@@ -905,10 +910,60 @@ bool ui_init(UiLayout* layout, const std::string& theme_name)
 
 bool ui_resize(UiLayout* layout)
 {
+    active_layout = layout;
     int rows = 0;
     int cols = 0;
     getmaxyx(stdscr, rows, cols);
-    return configure_windows(rows, cols, layout);
+    if (!configure_windows(rows, cols, layout)) {
+        return false;
+    }
+    // Flush stdscr at the new terminal dimensions before redrawing windows.
+    // Without this, ncurses can keep clipping newly grown windows to the old
+    // screen width (missing right column borders) until the next full clear.
+    erase();
+    refresh();
+    clearok(curscr, TRUE);
+    return true;
+}
+
+bool ui_wait_for_valid_terminal()
+{
+    while (active_layout != nullptr) {
+        int rows = 0;
+        int cols = 0;
+        getmaxyx(stdscr, rows, cols);
+        erase();
+        const char* title = "Terminal too small";
+        const char* hint = "Need at least 68 columns x 16 rows (q to quit)";
+        char info[96];
+        std::snprintf(info, sizeof(info), "Current size: %d columns x %d rows",
+                      cols, rows);
+        if (rows > 0 && cols > 0) {
+            const int row = rows / 2;
+            if (row >= 1) {
+                mvaddnstr(row - 1, std::max(0, (cols - (int)std::strlen(title)) / 2),
+                          title, cols);
+            }
+            if (row < rows) {
+                mvaddnstr(row, std::max(0, (cols - (int)std::strlen(hint)) / 2),
+                          hint, cols);
+                mvaddnstr(row + 1, std::max(0, (cols - (int)std::strlen(info)) / 2),
+                          info, cols);
+            }
+        }
+        refresh();
+        const int ch = getch();
+        if (ch == 'q' || ch == 'Q') {
+            return false;
+        }
+        if (ch == KEY_RESIZE && ui_resize(active_layout)) {
+            if (redraw_callback) {
+                redraw_callback();
+            }
+            return true;
+        }
+    }
+    return false;
 }
 
 void ui_show_logo_preview()
@@ -933,6 +988,11 @@ void ui_draw_panes(const Editor& editor, const PictureInfo& info)
     draw_side_pane(editor);
     draw_keys_box();
     draw_details_box(editor, info);
+}
+
+void ui_redraw_side(const Editor& editor)
+{
+    draw_side_pane(editor);
 }
 
 void ui_set_status(const std::string& status)
@@ -970,6 +1030,16 @@ bool ui_set_theme(const std::string& name, std::string& error)
 std::string ui_current_theme()
 {
     return theme::at(active_theme_index).id;
+}
+
+void ui_set_redraw_callback(std::function<void()> callback)
+{
+    redraw_callback = std::move(callback);
+}
+
+void ui_set_preview_refresh_callback(std::function<void()> callback)
+{
+    preview_refresh_callback = std::move(callback);
 }
 
 void ui_show_preview(const std::vector<unsigned char>& png_bytes,
@@ -1194,6 +1264,49 @@ void complete_command_path(std::string& buffer, std::string& hint)
     }
     hint = "Tab completes paths after :open, :saveas, :recipe load/save";
 }
+
+bool handle_prompt_resize()
+{
+    if (active_layout == nullptr) {
+        return false;
+    }
+    if (ui_resize(active_layout)) {
+        prompt_preview_pending = true;
+        if (redraw_callback) {
+            redraw_callback();
+        }
+        return true;
+    }
+    if (!ui_wait_for_valid_terminal()) {
+        return false;
+    }
+    prompt_preview_pending = true;
+    return true;
+}
+
+void flush_prompt_screen(int cursor_row, int cursor_col)
+{
+    wmove(details_win, cursor_row, cursor_col);
+    wrefresh(details_win);
+    if (prompt_preview_pending) {
+        prompt_preview_pending = false;
+        if (preview_refresh_callback) {
+            preview_refresh_callback();
+        }
+        wmove(details_win, cursor_row, cursor_col);
+        wrefresh(details_win);
+    }
+}
+
+void flush_prompt_preview_only()
+{
+    if (prompt_preview_pending) {
+        prompt_preview_pending = false;
+        if (preview_refresh_callback) {
+            preview_refresh_callback();
+        }
+    }
+}
 } // namespace
 
 bool ui_prompt_save_path(std::string& path, const std::string& extension)
@@ -1243,10 +1356,20 @@ bool ui_prompt_save_path(std::string& path, const std::string& extension)
         wattroff(details_win, colors_enabled ? menu_attr : A_BOLD);
         const int col = std::min(1 + (int)label.size() + (int)shown.size(),
                                  getmaxx(details_win) - 2);
-        wmove(details_win, 1, std::max(1, col));
-        wrefresh(details_win);
+        flush_prompt_screen(1, std::max(1, col));
 
         const int ch = getch();
+        if (ch == KEY_RESIZE) {
+            if (handle_prompt_resize()) {
+                draw_keys_box(false);
+                completion_hint.clear();
+            } else {
+                curs_set(0);
+                path.clear();
+                return false;
+            }
+            continue;
+        }
         if (ch == '\n' || ch == '\r' || ch == KEY_ENTER) {
             break;
         }
@@ -1404,10 +1527,21 @@ bool run_open_path_prompt(std::string& path, const std::string& error,
 
         const int col = std::min(1 + (int)label.size() + (int)shown.size(),
                                  getmaxx(details_win) - 2);
-        wmove(details_win, 1, std::max(1, col));
-        wrefresh(details_win);
+        flush_prompt_screen(1, std::max(1, col));
 
         const int ch = getch();
+        if (ch == KEY_RESIZE) {
+            if (handle_prompt_resize()) {
+                draw_keys_box(true);
+                shown_error.clear();
+            } else {
+                curs_set(0);
+                draw_keys_box(false);
+                path.clear();
+                return false;
+            }
+            continue;
+        }
         if (ch == '\n' || ch == '\r' || ch == KEY_ENTER) {
             if (completion_index >= 0 &&
                 completion_index < (int)completion_entries.size()) {
@@ -1483,30 +1617,41 @@ OverwriteChoice ui_confirm_overwrite(const std::string& path,
     };
     const int menu_attr =
         colors_enabled ? COLOR_PAIR(PAIR_SAVE) : A_NORMAL;
-    werase(details_win);
-    if (colors_enabled) {
-        wattron(details_win, menu_attr);
-    } else {
-        wattron(details_win, A_BOLD);
+    while (true) {
+        werase(details_win);
+        if (colors_enabled) {
+            wattron(details_win, menu_attr);
+        } else {
+            wattron(details_win, A_BOLD);
+        }
+        box(details_win, 0, 0);
+        mvwprintw(details_win, 0, 2, " File exists ");
+        const int inner = std::max(0, getmaxx(details_win) - 2);
+        draw_line(details_win, 1, "File already exists:");
+        draw_line(details_win, 2, fit_path(path, inner));
+        draw_line(details_win, 3, "n would save as:");
+        draw_line(details_win, 4, fit_path(new_path, inner));
+        draw_line(details_win, 6, "y overwrite  n new  c cancel");
+        wattroff(details_win, colors_enabled ? menu_attr : A_BOLD);
+        wrefresh(details_win);
+        flush_prompt_preview_only();
+        const int ch = getch();
+        if (ch == KEY_RESIZE) {
+            if (handle_prompt_resize()) {
+                draw_keys_box(false);
+            } else {
+                return OverwriteChoice::Cancel;
+            }
+            continue;
+        }
+        if (ch == 'y' || ch == 'Y') {
+            return OverwriteChoice::Overwrite;
+        }
+        if (ch == 'n' || ch == 'N') {
+            return OverwriteChoice::NewFile;
+        }
+        return OverwriteChoice::Cancel;
     }
-    box(details_win, 0, 0);
-    mvwprintw(details_win, 0, 2, " File exists ");
-    const int inner = std::max(0, getmaxx(details_win) - 2);
-    draw_line(details_win, 1, "File already exists:");
-    draw_line(details_win, 2, fit_path(path, inner));
-    draw_line(details_win, 3, "n would save as:");
-    draw_line(details_win, 4, fit_path(new_path, inner));
-    draw_line(details_win, 6, "y overwrite  n new  c cancel");
-    wattroff(details_win, colors_enabled ? menu_attr : A_BOLD);
-    wrefresh(details_win);
-    const int ch = getch();
-    if (ch == 'y' || ch == 'Y') {
-        return OverwriteChoice::Overwrite;
-    }
-    if (ch == 'n' || ch == 'N') {
-        return OverwriteChoice::NewFile;
-    }
-    return OverwriteChoice::Cancel;
 }
 
 bool ui_prompt_command(std::string& command)
@@ -1550,10 +1695,20 @@ bool ui_prompt_command(std::string& command)
         wattroff(details_win, colors_enabled ? menu_attr : A_BOLD);
         const int col = std::min(1 + (int)label.size() + (int)shown.size(),
                                  getmaxx(details_win) - 2);
-        wmove(details_win, 1, std::max(1, col));
-        wrefresh(details_win);
+        flush_prompt_screen(1, std::max(1, col));
 
         const int ch = getch();
+        if (ch == KEY_RESIZE) {
+            if (handle_prompt_resize()) {
+                draw_keys_box(false);
+                completion_hint.clear();
+            } else {
+                curs_set(0);
+                command.clear();
+                return false;
+            }
+            continue;
+        }
         if (ch == '\n' || ch == '\r' || ch == KEY_ENTER) {
             break;
         }
